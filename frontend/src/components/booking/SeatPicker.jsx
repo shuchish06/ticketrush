@@ -1,55 +1,50 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import Button from '../common/Button';
 import ErrorMessage from '../common/ErrorMessage';
 import EmptyState from '../common/EmptyState';
 import LoadingBlock from '../common/LoadingBlock';
 import { useAuth } from '../../hooks/useAuth';
 import { useLiveSeats } from '../../hooks/useLiveSeats';
 import { bookingService } from '../../services/bookingService';
-import { groupSeats } from '../../utils/seats';
 
 const MAX_SEATS = 6;
+const SEAT_ROWS = [1, 2, 4, 5];
 
-const seatButtonStyle = (state) => {
-  const colors = {
-    free: { background: '#ffffff', color: 'var(--color-text)', border: '1px solid var(--color-border)' },
-    booked: { background: '#EEEEEE', color: 'var(--color-muted)', border: '1px solid #BDBDBD' },
-    selected: { background: 'var(--color-primary)', color: '#ffffff', border: '1px solid var(--color-primary)' },
-  };
+function seatPlace(seatNumber) {
+  const n = Number(seatNumber);
+  if (!Number.isInteger(n) || n < 1) return null;
   return {
-    width: '3.25rem',
-    height: '2.5rem',
-    borderRadius: '4px',
-    cursor: state === 'booked' ? 'not-allowed' : 'pointer',
-    fontWeight: 600,
-    ...colors[state],
+    gridColumn: Math.floor((n - 1) / 4) + 1,
+    gridRow: SEAT_ROWS[(n - 1) % 4],
   };
-};
+}
 
-function Legend() {
-  return (
-    <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', marginBottom: '1rem', fontSize: '0.9rem' }}>
-      {[
-        ['free', 'Free'],
-        ['booked', 'Booked'],
-        ['selected', 'Selected'],
-      ].map(([state, label]) => (
-        <span key={state} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-          <span aria-hidden="true" style={{ ...seatButtonStyle(state), display: 'inline-block' }} />
-          {label}
-        </span>
-      ))}
-    </div>
-  );
+function rupee(amount) {
+  const number = Number(amount || 0);
+  const hasPaise = Math.round(number * 100) % 100 !== 0;
+  return `₹${number.toLocaleString('en-IN', {
+    minimumFractionDigits: hasPaise ? 2 : 0,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+function whenLabel(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const day = date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  const time = date
+    .toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true })
+    .replace(' ', '')
+    .toLowerCase();
+  return `${day}, ${time}`;
 }
 
 export default function SeatPicker({ trip }) {
   const { seats, loading, error, refresh } = useLiveSeats(trip.id);
-  const { user, profile } = useAuth();
+  const { user } = useAuth();
   const navigate = useNavigate();
   const [selected, setSelected] = useState([]);
-  const [names, setNames] = useState({});
   const [limitMessage, setLimitMessage] = useState('');
   const [bookError, setBookError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -62,16 +57,6 @@ export default function SeatPicker({ trip }) {
       })
     );
   }, [seats]);
-
-  useEffect(() => {
-    setNames((current) => {
-      const next = {};
-      selected.forEach((number) => {
-        next[number] = current[number] ?? profile?.display_name ?? '';
-      });
-      return next;
-    });
-  }, [selected, profile]);
 
   const toggle = (seat) => {
     if (seat.status !== 'free') return;
@@ -95,11 +80,6 @@ export default function SeatPicker({ trip }) {
       navigate(`/login?next=${encodeURIComponent(`/trips/${trip.id}`)}`);
       return;
     }
-    const missing = selected.some((number) => !names[number]?.trim());
-    if (missing) {
-      setBookError('Enter a passenger name for every selected seat.');
-      return;
-    }
     setSubmitting(true);
     setBookError('');
     try {
@@ -107,7 +87,7 @@ export default function SeatPicker({ trip }) {
         trip.id,
         selected.map((number) => ({
           seat_number: number,
-          passenger_name: names[number].trim(),
+          passenger_name: `Seat ${number}`,
         }))
       );
       navigate(`/bookings/${created.id}`);
@@ -126,36 +106,65 @@ export default function SeatPicker({ trip }) {
     }
   };
 
-  const groups = groupSeats(seats);
-  const total = Number(trip.price || 0) * selected.length;
+  const price = Number(trip.price || 0);
+  const total = price * selected.length;
+  const mode = trip.mode || 'bus';
+  const selectedSorted = [...selected].sort((a, b) => Number(a) - Number(b));
+  const seatWord = selected.length === 1 ? 'seat' : 'seats';
+  const columnCount = seats.reduce((max, seat) => {
+    const place = seatPlace(seat.seat_number);
+    return place ? Math.max(max, place.gridColumn) : max;
+  }, 10);
 
   return (
-    <section style={{ marginTop: '0.5rem' }}>
-      <h2 style={{ fontSize: '1.2rem', marginBottom: '0.75rem' }}>Select seats</h2>
-      <Legend />
-      {error && <ErrorMessage message={error} onRetry={() => refresh().catch(() => {})} />}
-      <LoadingBlock active={loading} />
-      {!loading && !error && seats.length === 0 && (
-        <EmptyState message="This trip has no seats yet." />
-      )}
-      {!loading && groups.length > 0 && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          {groups.map((group) => (
-            <div key={group.label}>
-              <div style={{ fontSize: '0.85rem', color: 'var(--color-muted)', marginBottom: '0.35rem' }}>
-                {group.label}
+    <div className="trip-book">
+      <section className="trip-card trip-seats">
+        <h2>Choose your seats</h2>
+        <p className="trip-seats__note">
+          The {mode} faces left. Seat 1 is nearest the front.
+        </p>
+        <div className="trip-legend">
+          <span>
+            <i className="seat-face" /> Available
+          </span>
+          <span>
+            <i className="seat-face is-booked" /> Booked
+          </span>
+          <span>
+            <i className="seat-face is-selected" /> Selected
+          </span>
+        </div>
+        {error && <ErrorMessage message={error} onRetry={() => refresh().catch(() => {})} />}
+        <LoadingBlock active={loading} />
+        {!loading && !error && seats.length === 0 && (
+          <EmptyState message="This trip has no seats yet." />
+        )}
+        {!loading && seats.length > 0 && (
+          <div className="bus">
+              <div className="bus-cab">
+                <span className="bus-wheel" aria-hidden="true" />
+                <span className="bus-front">Front</span>
               </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
-                {group.items.map((seat) => {
-                  const state = selected.includes(seat.seat_number) ? 'selected' : seat.status;
+              <div className="bus-scroll">
+              <div className="seat-grid" style={{ '--seat-columns': columnCount }}>
+                <div className="aisle" />
+                {seats.map((seat) => {
+                  const place = seatPlace(seat.seat_number);
+                  if (!place) return null;
+                  const isSelected = selected.includes(seat.seat_number);
+                  const isBooked = seat.status !== 'free';
+                  const face = isBooked ? 'is-booked' : isSelected ? 'is-selected' : '';
                   return (
                     <button
                       key={seat.seat_number}
                       type="button"
-                      disabled={seat.status !== 'free'}
-                      aria-pressed={state === 'selected'}
-                      aria-label={`Seat ${seat.seat_number}, ${state}`}
-                      style={seatButtonStyle(state === 'booked' ? 'booked' : state)}
+                      className={`seat seat-face ${face}`}
+                      style={place}
+                      disabled={isBooked}
+                      aria-pressed={isSelected}
+                      aria-label={
+                        isBooked ? `Seat ${seat.seat_number}, booked` : `Seat ${seat.seat_number}`
+                      }
                       onClick={() => toggle(seat)}
                     >
                       {seat.seat_number}
@@ -163,44 +172,51 @@ export default function SeatPicker({ trip }) {
                   );
                 })}
               </div>
+              </div>
             </div>
+        )}
+        {limitMessage && <p className="trip-limit">{limitMessage}</p>}
+      </section>
+
+      <aside className="trip-card trip-summary">
+        <h2>Your booking</h2>
+        <p className="trip-summary__route">
+          {trip.origin} → {trip.destination}
+        </p>
+        <p className="trip-summary__when">
+          {mode.charAt(0).toUpperCase() + mode.slice(1)}
+          {whenLabel(trip.departure_time) ? ` · ${whenLabel(trip.departure_time)}` : ''}
+        </p>
+        <div className="trip-summary__rule" />
+        <p className="trip-summary__label">Seats</p>
+        <div className="trip-pills">
+          {selectedSorted.length === 0 && <em>None selected yet</em>}
+          {selectedSorted.map((number) => (
+            <span key={number}>{number}</span>
           ))}
         </div>
-      )}
-
-      {limitMessage && <p style={{ color: 'var(--color-error)', marginTop: '0.75rem' }}>{limitMessage}</p>}
-
-      {selected.length > 0 && (
-        <div
-          style={{
-            marginTop: '1.25rem',
-            border: '1px solid var(--color-border)',
-            borderRadius: '4px',
-            padding: '1rem',
-            maxWidth: '480px',
-          }}
+        <div className="trip-summary__rule" />
+        <div className="trip-summary__math">
+          <span>
+            {selected.length} {seatWord} x {rupee(price)}
+          </span>
+          <span>{rupee(total)}</span>
+        </div>
+        <div className="trip-summary__total">
+          <span>Total</span>
+          <span>{rupee(total)}</span>
+        </div>
+        {bookError && <ErrorMessage message={bookError} />}
+        <button
+          type="button"
+          className="trip-book-button"
+          onClick={book}
+          disabled={submitting || selected.length === 0}
         >
-          <h3 style={{ fontSize: '1rem', marginBottom: '0.75rem' }}>Passengers</h3>
-          {selected.map((number) => (
-            <div key={number} style={{ marginBottom: '0.75rem' }}>
-              <label htmlFor={`passenger-${number}`}>Seat {number}</label>
-              <input
-                id={`passenger-${number}`}
-                type="text"
-                value={names[number] || ''}
-                onChange={(event) =>
-                  setNames((current) => ({ ...current, [number]: event.target.value }))
-                }
-              />
-            </div>
-          ))}
-          <p style={{ fontWeight: 700, marginBottom: '0.75rem' }}>Total ₹{total.toFixed(2)}</p>
-          {bookError && <ErrorMessage message={bookError} />}
-          <Button type="button" onClick={book} disabled={submitting}>
-            {submitting ? 'Booking…' : 'Book'}
-          </Button>
-        </div>
-      )}
-    </section>
+          {submitting ? 'Booking…' : selected.length === 0 ? 'Select a seat' : `Continue to pay ${rupee(total)}`}
+        </button>
+        <p className="trip-summary__limit">Up to 6 seats per booking</p>
+      </aside>
+    </div>
   );
 }

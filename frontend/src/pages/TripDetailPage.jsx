@@ -1,37 +1,26 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import Navbar from '../components/layout/Navbar';
-import PageContainer from '../components/layout/PageContainer';
 import ErrorMessage from '../components/common/ErrorMessage';
 import LoadingBlock from '../components/common/LoadingBlock';
-import StatusBadge from '../components/common/StatusBadge';
 import SeatPicker from '../components/booking/SeatPicker';
 import { tripService } from '../services/tripService';
-import { formatWhen } from '../utils/format';
+import '../styles/trip-detail.css';
 
-const detailRowStyle = {
-  display: 'flex',
-  flexWrap: 'wrap',
-  gap: '0.75rem 2rem',
-  marginBottom: '0.75rem',
-};
+function clock(value) {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return date;
+}
 
-const labelStyle = {
-  fontWeight: '500',
-  color: 'var(--color-muted)',
-  fontSize: '0.85rem',
-  textTransform: 'uppercase',
-  letterSpacing: '0.5px',
-  marginBottom: '0.1rem',
-};
-
-function DetailField({ label, value }) {
-  return (
-    <div>
-      <div style={labelStyle}>{label}</div>
-      <div>{value}</div>
-    </div>
-  );
+function rupee(amount) {
+  const number = Number(amount || 0);
+  const hasPaise = Math.round(number * 100) % 100 !== 0;
+  return `₹${number.toLocaleString('en-IN', {
+    minimumFractionDigits: hasPaise ? 2 : 0,
+    maximumFractionDigits: 2,
+  })}`;
 }
 
 export default function TripDetailPage() {
@@ -57,61 +46,84 @@ export default function TripDetailPage() {
     fetchTrip();
   }, [fetchTrip]);
 
+  const departure = trip ? clock(trip.departure_time) : null;
+  const arrival = trip ? clock(trip.arrival_time) : null;
   const availableSeats = trip
     ? trip.available_seats ?? trip.total_seats - (trip.seats_booked ?? 0)
     : 0;
+  const dateLabel = departure
+    ? departure.toLocaleDateString('en-IN', {
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+      })
+    : '';
+  const timeLabel = (date) =>
+    date
+      .toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true })
+      .replace(' ', '')
+      .toLowerCase();
 
   return (
     <>
       <Navbar />
-      <main style={{ flex: 1, paddingTop: '2rem', paddingBottom: '2rem' }}>
-        <PageContainer>
-          <div style={{ marginBottom: '1rem' }}>
-            <Link to="/trips" style={{ fontSize: '0.9rem', color: 'var(--color-muted)' }}>
-              ← Back to Trips
-            </Link>
-          </div>
+      <main className="trip-page">
+        <div className="trip-page__inner">
+          <Link className="trip-back" to="/trips">
+            ← Back to trips
+          </Link>
           {error && <ErrorMessage message={error} onRetry={fetchTrip} />}
           <LoadingBlock active={loading} />
           {!loading && trip && (
             <>
-              <h1 style={{ fontSize: '1.75rem', fontWeight: '700', marginBottom: '1rem' }}>
-                {trip.origin} → {trip.destination}
-              </h1>
-              <div
-                style={{
-                  border: '1px solid var(--color-border)',
-                  borderRadius: '4px',
-                  padding: '1.5rem',
-                  marginBottom: '1.5rem',
-                }}
-              >
-                <div style={detailRowStyle}>
-                  <DetailField label="Mode" value={<StatusBadge>{trip.mode || 'bus'}</StatusBadge>} />
-                  <DetailField label="Class" value={trip.vehicle_class || '—'} />
-                  <DetailField label="Distance" value={`${trip.distance_km ?? '—'} km`} />
+              <header className="trip-heading">
+                <h1>
+                  {trip.origin} → {trip.destination}
+                </h1>
+                <span className="trip-pill trip-pill--mode">{trip.mode || 'bus'}</span>
+                {dateLabel && <span className="trip-pill trip-pill--date">{dateLabel}</span>}
+              </header>
+              <section className="trip-card trip-journey">
+                <div>
+                  <span className="trip-journey__label">Departs</span>
+                  {departure && (
+                    <strong className="trip-journey__time">
+                      {timeLabel(departure).replace(/(am|pm)/, '')}
+                      <small>{timeLabel(departure).slice(-2)}</small>
+                    </strong>
+                  )}
                 </div>
-                <div style={detailRowStyle}>
-                  <DetailField label="Departs" value={formatWhen(trip.departure_time)} />
-                  <DetailField label="Arrives" value={formatWhen(trip.arrival_time)} />
+                <div className="trip-journey__line">
+                  <span className="trip-journey__dot trip-journey__dot--start" />
+                  {trip.distance_km != null && (
+                    <span className="trip-journey__km">{trip.distance_km} km</span>
+                  )}
+                  <span className="trip-journey__dot trip-journey__dot--end" />
                 </div>
-                <div style={detailRowStyle}>
-                  <DetailField
-                    label="Price"
-                    value={
-                      <span style={{ color: 'var(--color-primary)', fontWeight: '700', fontSize: '1.25rem' }}>
-                        ₹{Number(trip.price).toFixed(2)}
-                      </span>
-                    }
-                  />
-                  <DetailField label="Total seats" value={trip.total_seats ?? '—'} />
-                  <DetailField label="Available" value={availableSeats} />
+                <div className="trip-journey__arrive">
+                  <span className="trip-journey__label">Arrives</span>
+                  <strong className={`trip-journey__time${arrival ? '' : ' is-pending'}`}>
+                    {arrival ? (
+                      <>
+                        {timeLabel(arrival).replace(/(am|pm)/, '')}
+                        <small>{timeLabel(arrival).slice(-2)}</small>
+                      </>
+                    ) : (
+                      'To be announced'
+                    )}
+                  </strong>
                 </div>
+              </section>
+              <div className="trip-chips">
+                <span className="trip-chip">{trip.total_seats ?? '—'} total seats</span>
+                <span className="trip-chip">{availableSeats} available</span>
+                <span className="trip-chip">Price per seat {rupee(trip.price)}</span>
               </div>
               <SeatPicker trip={trip} />
             </>
           )}
-        </PageContainer>
+        </div>
       </main>
     </>
   );

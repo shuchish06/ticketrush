@@ -1,0 +1,90 @@
+/* YatraGo theme tokens. Components use these variables, not raw colours. */
+
+:root {
+  --brick-500: #c62f2b;
+  --brick-600: #a82522;
+  --brick-100: #fbe4e3;
+
+  --teal-500: #2f9e8f;
+  --teal-600: #237d71;
+  --teal-100: #d6efea;
+
+  --orange-500: #f2994a;
+  --orange-600: #e0842f;
+  --orange-100: #fdebd9;
+
+  --mint-50: #f6fbf9;
+  --mint-100: #e3f4ef;
+  --mint-200: #bfe5dc;
+
+  --ink-900: #17302e;
+  --ink-600: #4d6663;
+  --ink-400: #7f9390;
+
+  --white: #ffffff;
+  --line: #d9e6e3;
+
+  --success-500: #2e9b5a;
+  --success-100: #ddf3e5;
+  --warning-500: #d98e04;
+  --warning-100: #fff1d1;
+  --danger-500: #b3261e;
+  --danger-100: #fbe4e3;
+
+  --color-bg: var(--mint-50);
+  --color-bg-hero: var(--mint-100);
+  --color-surface: var(--white);
+  --color-surface-alt: var(--mint-200);
+  --color-border: var(--line);
+
+  --color-text: var(--ink-900);
+  --color-text-muted: var(--ink-600);
+  --color-text-faint: var(--ink-400);
+  --color-text-on-primary: var(--white);
+  --color-text-on-cta: #3a2108;
+
+  --color-primary: var(--brick-500);
+  --color-primary-hover: var(--brick-600);
+  --color-primary-tint: var(--brick-100);
+
+  --color-secondary: var(--teal-500);
+  --color-secondary-hover: var(--teal-600);
+  --color-secondary-tint: var(--teal-100);
+
+  --color-cta: var(--orange-500);
+  --color-cta-hover: var(--orange-600);
+  --color-cta-tint: var(--orange-100);
+  --color-cta-disabled: #ede3d8;
+  --color-cta-disabled-text: #a99c8c;
+
+  --color-link: var(--teal-600);
+  --color-focus-ring: var(--teal-500);
+
+  --color-success: var(--success-500);
+  --color-success-tint: var(--success-100);
+  --color-warning: var(--warning-500);
+  --color-warning-tint: var(--warning-100);
+  --color-danger: var(--danger-500);
+  --color-danger-tint: var(--danger-100);
+
+  --font-sans: "Poppins", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.75rem;
+  --text-hero: clamp(2rem, 5vw, 3.5rem);
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+}
