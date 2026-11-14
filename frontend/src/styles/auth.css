@@ -1,0 +1,26 @@
+.auth-page {
+  position: relative;
+}
+
+.auth-page__content {
+  position: relative;
+  z-index: 1;
+}
+
+.auth-page__deer {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 0;
+  width: min(300px, 36vw);
+  height: auto;
+  pointer-events: none;
+  user-select: none;
+}
+
+@media (max-width: 720px) {
+  .auth-page__deer {
+    width: 150px;
+    opacity: 0.9;
+  }
+}

@@ -5,6 +5,8 @@ import PageContainer from '../components/layout/PageContainer';
 import Button from '../components/common/Button';
 import ErrorMessage from '../components/common/ErrorMessage';
 import { useAuth } from '../hooks/useAuth';
+import YatraGoLogo from '../components/brand/YatraGoLogo';
+import '../styles/auth.css';
 
 const formCardStyle = {
   maxWidth: '420px',
@@ -101,9 +103,14 @@ export default function SignupPage() {
   return (
     <>
       <Navbar />
-      <main style={{ flex: 1 }}>
+      <main className="auth-page" style={{ flex: 1 }}>
+        <img className="auth-page__deer" src="/login/barasingha.svg" alt="" />
+        <div className="auth-page__content">
         <PageContainer>
           <div style={formCardStyle}>
+            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '1.5rem' }}>
+              <YatraGoLogo size="auth" />
+            </div>
             <h1
               style={{
                 fontSize: '1.5rem',
@@ -186,6 +193,7 @@ export default function SignupPage() {
             </p>
           </div>
         </PageContainer>
+        </div>
       </main>
     </>
   );

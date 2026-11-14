@@ -1,0 +1,89 @@
+.logo {
+  --logo-teal: #2f9e8f;
+  --logo-brick: #c62f2b;
+  --logo-orange: #f2994a;
+  --logo-ink: #17302e;
+  --logo-ink-on-dark: #f6fbf9;
+
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  font-family: "Poppins", system-ui, sans-serif;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  text-transform: none;
+  text-decoration: none;
+  color: var(--logo-ink);
+  box-shadow: none;
+}
+
+.logo:hover,
+.logo:focus {
+  text-decoration: none;
+}
+
+.logo--nav {
+  font-size: 20px;
+}
+
+@media (min-width: 768px) {
+  .logo--nav {
+    font-size: 28px;
+  }
+}
+
+.logo--auth {
+  font-size: 40px;
+}
+
+.logo__mark {
+  display: block;
+  height: 1.8em;
+  width: calc(1.8em * 52 / 66);
+  flex: 0 0 auto;
+  overflow: visible;
+}
+
+.logo__route {
+  fill: none;
+  stroke-width: 8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.logo__route--left {
+  stroke: var(--logo-teal);
+}
+
+.logo__route--right {
+  stroke: var(--logo-brick);
+}
+
+.logo__dot {
+  fill: var(--logo-orange);
+  stroke: none;
+}
+
+.logo__word {
+  color: var(--logo-ink);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  text-transform: none;
+}
+
+.logo__go {
+  color: var(--logo-brick);
+}
+
+.logo--on-dark {
+  --logo-ink: var(--logo-ink-on-dark);
+}
+
+.logo--mono {
+  --logo-teal: currentColor;
+  --logo-brick: currentColor;
+  --logo-orange: currentColor;
+  --logo-ink: currentColor;
+}

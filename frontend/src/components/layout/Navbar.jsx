@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
+import YatraGoLogo from '../brand/YatraGoLogo';
 import '../../styles/nav.css';
 
 const ADMIN_LINKS = [
@@ -11,48 +12,21 @@ const ADMIN_LINKS = [
   { to: '/admin/users', label: 'Users' },
 ];
 
+function accountLetter(profile, user) {
+  const email = profile?.email || user?.email || '';
+  const letter = email.trim().charAt(0);
+  return letter ? letter.toUpperCase() : 'Y';
+}
+
 export default function Navbar({ variant = 'bar' }) {
-  const { user, profile, logout } = useAuth();
+  const { user, profile } = useAuth();
   const navigate = useNavigate();
-  const [menuOpen, setMenuOpen] = useState(false);
-  const accountRef = useRef(null);
   const isAdmin = profile?.role === 'admin';
-
-  useEffect(() => {
-    if (!menuOpen) return undefined;
-    const onPointer = (event) => {
-      if (accountRef.current && !accountRef.current.contains(event.target)) {
-        setMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onPointer);
-    return () => document.removeEventListener('mousedown', onPointer);
-  }, [menuOpen]);
-
-  const handleLogout = async () => {
-    setMenuOpen(false);
-    try {
-      await logout();
-      navigate('/');
-    } catch (err) {
-      console.error('Logout error:', err);
-    }
-  };
-
-  const onAvatarClick = () => {
-    if (!user) {
-      navigate('/login');
-      return;
-    }
-    setMenuOpen((open) => !open);
-  };
 
   return (
     <nav className={`site-nav site-nav--${variant}`} aria-label="Main">
       <div className="site-nav__inner">
-        <Link to="/" className="site-nav__logo" aria-label="YatraGo home">
-          <img src="/brand/logo.png" alt="YatraGo" />
-        </Link>
+        <YatraGoLogo size="nav" className="site-nav__logo" />
         <ul className="site-nav__links">
           {isAdmin &&
             ADMIN_LINKS.map((link) => (
@@ -69,29 +43,22 @@ export default function Navbar({ variant = 'bar' }) {
               </li>
             ))}
         </ul>
-        <div className="site-nav__account" ref={accountRef}>
-          <button
-            type="button"
-            className="site-nav__avatar"
-            aria-label={user ? 'Account menu' : 'Log in'}
-            aria-expanded={user ? menuOpen : undefined}
-            onClick={onAvatarClick}
-          >
-            <img src="/brand/avatar.png" alt="" />
-          </button>
-          {user && menuOpen && (
-            <ul className="site-nav__menu">
-              <li>
-                <Link to="/profile" onClick={() => setMenuOpen(false)}>
-                  Profile
-                </Link>
-              </li>
-              <li>
-                <button type="button" onClick={handleLogout}>
-                  Logout
-                </button>
-              </li>
-            </ul>
+        <div className="site-nav__account">
+          {user ? (
+            <button
+              type="button"
+              className="site-nav__letter"
+              aria-label={`Profile, ${accountLetter(profile, user)}`}
+              onClick={() => navigate('/profile')}
+            >
+              {accountLetter(profile, user)}
+            </button>
+          ) : (
+            <p className="site-nav__auth">
+              <Link to="/login">Login</Link>
+              <span aria-hidden="true">/</span>
+              <Link to="/signup">Sign up</Link>
+            </p>
           )}
         </div>
       </div>

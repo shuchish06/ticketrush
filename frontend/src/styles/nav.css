@@ -28,14 +28,6 @@
 
 .site-nav__logo {
   justify-self: start;
-  display: flex;
-  align-items: center;
-  text-decoration: none;
-}
-
-.site-nav__logo img {
-  height: 34px;
-  width: auto;
 }
 
 .site-nav__links {
@@ -65,58 +57,47 @@
 
 .site-nav__account {
   justify-self: end;
-  position: relative;
 }
 
-.site-nav__avatar {
+.site-nav__letter {
   width: 44px;
   height: 44px;
   padding: 0;
   border: none;
   border-radius: 50%;
-  background: transparent;
+  background: #f2994a;
+  color: #3a2108;
+  font: 700 1.15rem "Poppins", system-ui, sans-serif;
+  letter-spacing: 0;
   cursor: pointer;
-  display: block;
+  display: grid;
+  place-items: center;
 }
 
-.site-nav__avatar img {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  object-fit: cover;
+.site-nav__letter:hover {
+  background: #e0842f;
 }
 
-.site-nav__menu {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 8px);
-  min-width: 160px;
+.site-nav__auth {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
   margin: 0;
-  padding: 0.35rem;
-  list-style: none;
-  background: #ffffff;
-  border-radius: 12px;
-  box-shadow: 0 8px 24px rgba(23, 48, 46, 0.14);
-  z-index: 20;
+  font-size: 0.95rem;
+  font-weight: 600;
 }
 
-.site-nav__menu a,
-.site-nav__menu button {
-  display: block;
-  width: 100%;
-  text-align: left;
-  background: transparent;
-  border: none;
+.site-nav__auth a {
   color: #17302e;
   text-decoration: none;
-  font: 500 0.9rem "Poppins", system-ui, sans-serif;
-  padding: 0.55rem 0.75rem;
-  border-radius: 8px;
-  cursor: pointer;
 }
 
-.site-nav__menu a:hover,
-.site-nav__menu button:hover {
-  background: #e3f4ef;
+.site-nav__auth a:hover {
+  color: #237d71;
   text-decoration: none;
+}
+
+.site-nav__auth span {
+  color: rgba(23, 48, 46, 0.45);
+  font-weight: 500;
 }

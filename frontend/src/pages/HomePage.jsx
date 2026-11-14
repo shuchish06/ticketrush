@@ -12,6 +12,7 @@ import RestartAltIcon from '@mui/icons-material/RestartAlt';
 import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import Navbar from '../components/layout/Navbar';
+import TypingHeadline from '../components/home/TypingHeadline';
 import LocationInput from '../components/common/LocationInput';
 import ErrorMessage from '../components/common/ErrorMessage';
 import EmptyState from '../components/common/EmptyState';
@@ -291,8 +292,6 @@ export default function HomePage() {
     scrollToResults();
   };
 
-  const headline = mode === 'train' ? 'Book Your Train Now!' : 'Book Your Bus Now!';
-
   return (
     <>
       <main ref={pageRef} className="home-page" style={{ flex: 1 }}>
@@ -304,7 +303,7 @@ export default function HomePage() {
           />
           <div className="home-hero__foreground">
             <Navbar variant="hero" />
-            <h1 className="home-hero__title">{headline}</h1>
+            <TypingHeadline />
           </div>
         </section>
 
