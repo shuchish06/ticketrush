@@ -45,7 +45,7 @@ body:has(.home-page),
   display: flex;
   flex-direction: column;
   height: 100%;
-  padding: 1.25rem 0 140px;
+  padding: 1.25rem 0 100px;
 }
 
 .home-hero .site-nav__inner,
@@ -80,7 +80,7 @@ body:has(.home-page),
   scroll-margin-top: 24px;
   width: min(1040px, calc(100% - 64px));
   height: auto;
-  margin: -160px auto 0;
+  margin: -120px auto 0;
 }
 
 .home-search .MuiOutlinedInput-notchedOutline,
@@ -92,13 +92,87 @@ body:has(.home-page),
   border: none !important;
 }
 
+.home-search .MuiOutlinedInput-root,
+.home-search .MuiPickersOutlinedInput-root,
+.home-search .MuiAutocomplete-inputRoot {
+  min-height: 0;
+  align-items: center;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+}
+
+.home-search .MuiInputAdornment-root {
+  height: 24px;
+  max-height: 24px;
+  margin-left: 4px;
+}
+
+.home-search .MuiIconButton-root {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  margin-right: 0;
+}
+
+.home-search .MuiOutlinedInput-input,
+.home-search .MuiSelect-select,
+.home-search .MuiAutocomplete-input,
+.home-search .MuiPickersInputBase-sectionsContainer,
+.home-search .MuiPickersSectionList-root {
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  min-height: 0;
+  height: auto;
+}
+
+.home-search-grid {
+  --search-expand: 0;
+  --search-extra: 0px;
+}
+
+.home-search {
+  overflow: hidden;
+}
+
+@media (min-width: 900px) {
+  .home-search-extra {
+    align-self: start;
+    min-height: 0;
+    max-height: 100%;
+    overflow: hidden;
+    opacity: var(--search-expand, 0);
+    pointer-events: none;
+  }
+
+  .home-search-extra.MuiDivider-root,
+  .home-search-reset {
+    align-self: end;
+  }
+
+  .home-search--open .home-search-extra {
+    pointer-events: auto;
+  }
+}
+
 .home-search input[type='text'],
-.home-search input[type='text']:focus {
+.home-search input[type='text']:focus,
+.home-search input[type='number'],
+.home-search input[type='number']:focus {
   border: none !important;
   outline: none;
   background-color: transparent;
   box-shadow: none;
   padding-left: 0;
+}
+
+.home-search input[type='number'] {
+  appearance: textfield;
+}
+
+.home-search input[type='number']::-webkit-inner-spin-button,
+.home-search input[type='number']::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
 }
 
 .home-search .MuiAutocomplete-inputRoot,
@@ -113,7 +187,35 @@ body:has(.home-page),
 }
 
 .home-below {
-  width: 1100px;
+  width: min(1040px, calc(100% - 64px));
   margin: 0 auto;
   padding: 1.75rem 0 3rem;
+  display: grid;
+  grid-template-columns: minmax(0, 0.7fr) minmax(0, 0.3fr);
+  column-gap: 24px;
+  align-items: start;
+}
+
+.home-below--solo {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.home-results {
+  margin-bottom: 1.75rem;
+}
+
+.home-trips-rail {
+  position: sticky;
+  top: var(--home-stick-top, 160px);
+}
+
+@media (max-width: 900px) {
+  .home-below {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .home-search-extra {
+    grid-column: auto !important;
+    grid-row: auto !important;
+  }
 }

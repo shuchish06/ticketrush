@@ -33,8 +33,7 @@ export default function PassengerDashboard() {
         border: '1px solid var(--color-border)',
         borderRadius: '4px',
         padding: '1rem 1.25rem',
-        marginBottom: '1.5rem',
-        maxWidth: '640px',
+        background: '#fff',
       }}
     >
       <h2 style={{ fontSize: '1.15rem', marginBottom: '0.75rem' }}>Your trips</h2>
