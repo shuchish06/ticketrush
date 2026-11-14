@@ -1,0 +1,192 @@
+import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
+import Navbar from '../components/layout/Navbar';
+import PageContainer from '../components/layout/PageContainer';
+import Button from '../components/common/Button';
+import ErrorMessage from '../components/common/ErrorMessage';
+import { useAuth } from '../hooks/useAuth';
+
+const formCardStyle = {
+  maxWidth: '420px',
+  margin: '2rem auto',
+  backgroundColor: 'var(--color-bg)',
+  border: '1px solid var(--color-border)',
+  borderRadius: '4px',
+  padding: '2rem',
+};
+
+const fieldStyle = {
+  marginBottom: '1rem',
+};
+
+const noticeBoxStyle = (type) => {
+  if (type === 'success') {
+    return {
+      backgroundColor: '#E8F5E9',
+      border: '1px solid #388E3C',
+      borderRadius: '4px',
+      padding: '0.85rem 1rem',
+      color: '#1B5E20',
+      fontSize: '0.95rem',
+      marginBottom: '1rem',
+    };
+  }
+  if (type === 'warning') {
+    return {
+      backgroundColor: '#FFF3E0',
+      border: '1px solid #FB8C00',
+      borderRadius: '4px',
+      padding: '0.85rem 1rem',
+      color: '#E65100',
+      fontSize: '0.95rem',
+      marginBottom: '1rem',
+    };
+  }
+  // info / existing user
+  return {
+    backgroundColor: '#E3F2FD',
+    border: '1px solid #1E88E5',
+    borderRadius: '4px',
+    padding: '0.85rem 1rem',
+    color: '#0D47A1',
+    fontSize: '0.95rem',
+    marginBottom: '1rem',
+  };
+};
+
+export default function SignupPage() {
+  const { signup } = useAuth();
+  const [displayName, setDisplayName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState(null); // { type, message, linkToLogin }
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    setNotice(null);
+    setSubmitting(true);
+
+    try {
+      const result = await signup(email, password, displayName);
+
+      if (result.status === 'verified') {
+        setNotice({
+          type: 'info',
+          message: result.message || 'User already exists, please log in to your account.',
+          linkToLogin: true,
+        });
+      } else if (result.status === 'unverified') {
+        setNotice({
+          type: 'warning',
+          message: result.message || 'Confirmation email already sent, please check your inbox.',
+          linkToLogin: false,
+        });
+      } else if (result.status === 'created') {
+        setNotice({
+          type: 'success',
+          message: result.message || 'Check your email to confirm your account.',
+          linkToLogin: false,
+        });
+      }
+    } catch (err) {
+      setError(err.message || 'Signup failed. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <>
+      <Navbar />
+      <main style={{ flex: 1 }}>
+        <PageContainer>
+          <div style={formCardStyle}>
+            <h1
+              style={{
+                fontSize: '1.5rem',
+                fontWeight: '700',
+                marginBottom: '1.5rem',
+                color: 'var(--color-text)',
+              }}
+            >
+              Create Account
+            </h1>
+
+            <ErrorMessage message={error} />
+
+            {notice && (
+              <div style={noticeBoxStyle(notice.type)}>
+                <p style={{ margin: 0, fontWeight: '500' }}>{notice.message}</p>
+                {notice.linkToLogin && (
+                  <p style={{ margin: '0.5rem 0 0 0' }}>
+                    <Link to="/login" style={{ color: '#0D47A1', fontWeight: '700' }}>
+                      Click here to log in &rarr;
+                    </Link>
+                  </p>
+                )}
+              </div>
+            )}
+
+            {(!notice || notice.type !== 'success') && (
+              <form onSubmit={handleSubmit}>
+                <div style={fieldStyle}>
+                  <label htmlFor="signup-name">Display Name</label>
+                  <input
+                    id="signup-name"
+                    type="text"
+                    required
+                    autoComplete="name"
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    placeholder="Your name"
+                  />
+                </div>
+                <div style={fieldStyle}>
+                  <label htmlFor="signup-email">Email</label>
+                  <input
+                    id="signup-email"
+                    type="email"
+                    required
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                </div>
+                <div style={fieldStyle}>
+                  <label htmlFor="signup-password">Password</label>
+                  <input
+                    id="signup-password"
+                    type="password"
+                    required
+                    autoComplete="new-password"
+                    minLength={6}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="At least 6 characters"
+                  />
+                </div>
+                <Button type="submit" disabled={submitting}>
+                  {submitting ? 'Checking…' : 'Sign Up'}
+                </Button>
+              </form>
+            )}
+
+            <p
+              style={{
+                marginTop: '1.25rem',
+                fontSize: '0.9rem',
+                color: 'var(--color-muted)',
+              }}
+            >
+              Already have an account?{' '}
+              <Link to="/login">Log in</Link>
+            </p>
+          </div>
+        </PageContainer>
+      </main>
+    </>
+  );
+}
