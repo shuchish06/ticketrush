@@ -18,13 +18,17 @@ body:has(.home-page),
   background-attachment: fixed;
 }
 
-@property --span {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 0;
-}
-
 .home-hero {
+  /* Height of the bus and train, as a fraction of the hero. Try calc(5 / 12), 0.5, calc(7 / 12). */
+  --vehicle-height: calc(5 / 12);
+  /* At amount 1, the painted vehicle covers this much of the screen. The rest stays off its edge. */
+  --vehicle-max-cover: 0.5;
+  /* 1 = that maximum. 0.5 = half of it. 0 = fully off its own side. */
+  --bus-amount: 0.7;
+  --train-amount: 0.7;
+  /* 0 at the bus stop, 1 at the train stop. The background drifts against that swipe. */
+  --hero-shift: 0.5;
+  --hero-parallax: 8cqw;
   position: relative;
   height: 100vh;
   overflow: hidden;
@@ -32,15 +36,20 @@ body:has(.home-page),
   scroll-snap-align: start;
   scroll-snap-stop: always;
   container-type: size;
+  touch-action: pan-y;
 }
 
 .home-hero__bg {
   position: absolute;
-  inset: 0;
-  width: 100%;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--hero-parallax) / -2);
+  width: calc(100% + var(--hero-parallax));
   height: 100%;
+  max-width: none;
   object-fit: cover;
   object-position: center;
+  transform: translateX(calc((var(--hero-shift) - 0.5) * var(--hero-parallax)));
   pointer-events: none;
   -webkit-mask-image: linear-gradient(180deg, #000 78%, transparent 100%);
   mask-image: linear-gradient(180deg, #000 78%, transparent 100%);
@@ -48,46 +57,84 @@ body:has(.home-page),
 
 .home-hero__vehicle {
   --wheel-pad: 0;
+  /* Canvas is the same size, but the drawn vehicle is not. Scale so the artwork matches. */
+  --content-scale: 1;
   position: absolute;
   z-index: 0;
-  width: calc(var(--span) * 100%);
-  height: auto;
-  bottom: max(9.5rem, calc(50cqh - 0.19153 * max(100cqh, 75cqw) - var(--wheel-pad) * var(--span) * 100cqw));
+  width: auto;
+  max-width: none;
+  height: calc(var(--vehicle-height) * var(--content-scale) * 100cqh);
+  bottom: calc(50cqh - 0.19153 * max(100cqh, 0.75 * (100cqw + var(--hero-parallax))) - var(--wheel-pad) * var(--content-scale) * var(--vehicle-height) * 100cqh);
   pointer-events: none;
   user-select: none;
-  opacity: 0;
-  transition: opacity 320ms ease, width 480ms ease, bottom 480ms ease;
 }
 
 .home-hero__bus {
-  --wheel-pad: 0.02055;
+  --wheel-pad: 0.05718;
+  --content-scale: calc(752 / 684);
+  --content-left: calc(98 / 2092);
+  --content-right: calc(1933 / 2092);
+  --painted: calc(var(--content-right) - var(--content-left));
+  --element-width: calc(var(--vehicle-height) * var(--content-scale) * 100cqh * 2092 / 752);
+  --show: calc(var(--bus-amount) * var(--vehicle-max-cover) * 100cqw);
+  --visible-frac: min(var(--painted), var(--show) / var(--element-width));
+  --cut: calc(var(--content-right) - var(--visible-frac));
   left: 0;
+  transform: translateX(calc(var(--cut) * -100%));
 }
 
 .home-hero__train {
-  --wheel-pad: 0.04828;
+  --wheel-pad: 0.13431;
+  --content-scale: calc(752 / 558);
+  --content-left: calc(32 / 2092);
+  --content-right: calc(2060 / 2092);
+  --painted: calc(var(--content-right) - var(--content-left));
+  --element-width: calc(var(--vehicle-height) * var(--content-scale) * 100cqh * 2092 / 752);
+  --show: calc(var(--train-amount) * var(--vehicle-max-cover) * 100cqw);
+  --visible-frac: min(var(--painted), var(--show) / var(--element-width));
+  --cut: calc(var(--content-left) + var(--visible-frac));
   right: 0;
+  transform: translateX(calc((1 - var(--cut)) * 100%));
 }
 
-.home-hero[data-mode="all"] .home-hero__bus,
-.home-hero[data-mode="all"] .home-hero__train {
-  --span: 0.35;
-  opacity: 1;
+.home-hero__scroller {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  pointer-events: none;
 }
 
-.home-hero[data-mode="bus"] .home-hero__bus,
-.home-hero[data-mode="train"] .home-hero__train {
-  --span: 0.43;
-  opacity: 1;
+.home-hero__scroller::-webkit-scrollbar {
+  display: none;
+}
+
+.home-hero__track {
+  display: flex;
+  width: 300%;
+  height: 100%;
+}
+
+.home-hero__stop {
+  flex: 1 0 33.333%;
+  scroll-snap-align: start;
 }
 
 .home-hero__foreground {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   height: 100%;
   padding: 1.25rem 0 100px;
+  pointer-events: none;
+}
+
+.home-hero__foreground .site-nav {
+  pointer-events: auto;
 }
 
 .home-hero .site-nav__inner,
@@ -106,6 +153,54 @@ body:has(.home-page),
   font-weight: 700;
   letter-spacing: -0.03em;
   line-height: 1.15;
+}
+
+.home-hero__flip {
+  display: inline-grid;
+  vertical-align: baseline;
+  width: var(--flip-width, auto);
+  justify-items: center;
+  perspective: 700px;
+  text-align: center;
+  transition: width 460ms cubic-bezier(0.22, 0.7, 0.2, 1);
+}
+
+.home-hero__flip span {
+  grid-area: 1 / 1;
+  display: block;
+  width: max-content;
+  transform-origin: center center;
+  backface-visibility: hidden;
+  transition: transform 460ms cubic-bezier(0.22, 0.7, 0.2, 1), opacity 280ms ease;
+}
+
+.home-hero__flip-measure {
+  position: absolute;
+  visibility: hidden;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.home-hero__flip span[data-pose="show"] {
+  transform: rotateX(0deg);
+  opacity: 1;
+}
+
+.home-hero__flip span[data-pose="in"] {
+  transform: rotateX(-88deg);
+  opacity: 0;
+}
+
+.home-hero__flip span[data-pose="out"] {
+  transform: rotateX(88deg);
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-hero__flip,
+  .home-hero__flip span {
+    transition: none;
+  }
 }
 
 .home-sheet {

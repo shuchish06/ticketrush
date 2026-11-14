@@ -1,80 +1,70 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-const WORDS = ['Bus', 'Train'];
-const TYPE_MS = 110;
-const DELETE_MS = 70;
-const HOLD_MS = 1400;
+const WORDS = { bus: 'Bus', train: 'Train', all: 'Tickets' };
+const FLIP_MS = 460;
 
 function prefersReducedMotion() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
 export default function TypingHeadline({ mode = 'all' }) {
-  const pinned = mode === 'bus' ? 'Bus' : mode === 'train' ? 'Train' : '';
+  const word = WORDS[mode] || WORDS.all;
   const [reduced] = useState(prefersReducedMotion);
-  const [text, setText] = useState(pinned || WORDS[0]);
+  const [display, setDisplay] = useState(word);
+  const [incoming, setIncoming] = useState(null);
+  const [phase, setPhase] = useState('idle');
+  const [slotWidth, setSlotWidth] = useState(0);
+  const measureRef = useRef(null);
+
+  useLayoutEffect(() => {
+    const probe = measureRef.current;
+    if (!probe) return;
+    probe.textContent = incoming || display;
+    const next = Math.ceil(probe.getBoundingClientRect().width);
+    setSlotWidth((current) => (current === next ? current : next));
+  }, [display, incoming]);
 
   useEffect(() => {
-    if (pinned) {
-      setText(pinned);
+    if (word === display && !incoming) return undefined;
+    if (reduced) {
+      setDisplay(word);
+      setIncoming(null);
+      setPhase('idle');
       return undefined;
     }
-    if (reduced) return undefined;
 
-    let cancelled = false;
-    let timer = 0;
-    let wordIndex = 0;
-    let length = WORDS[0].length;
-    let phase = 'hold';
+    setIncoming(word);
+    setPhase('ready');
+    const frame = requestAnimationFrame(() => setPhase('run'));
+    const timer = window.setTimeout(() => {
+      setDisplay(word);
+      setIncoming(null);
+      setPhase('idle');
+    }, FLIP_MS);
 
-    const schedule = (delay) => {
-      timer = window.setTimeout(step, delay);
-    };
-
-    const step = () => {
-      if (cancelled) return;
-      const word = WORDS[wordIndex];
-
-      if (phase === 'hold') {
-        phase = 'delete';
-        schedule(DELETE_MS);
-        return;
-      }
-
-      if (phase === 'delete') {
-        length -= 1;
-        setText(word.slice(0, length));
-        if (length === 0) {
-          wordIndex = (wordIndex + 1) % WORDS.length;
-          phase = 'type';
-          schedule(TYPE_MS);
-          return;
-        }
-        schedule(DELETE_MS);
-        return;
-      }
-
-      length += 1;
-      const next = WORDS[wordIndex];
-      setText(next.slice(0, length));
-      if (length === next.length) {
-        phase = 'hold';
-        schedule(HOLD_MS);
-        return;
-      }
-      schedule(TYPE_MS);
-    };
-
-    schedule(HOLD_MS);
     return () => {
-      cancelled = true;
+      cancelAnimationFrame(frame);
       window.clearTimeout(timer);
     };
-  }, [reduced, pinned]);
+  }, [word, display, incoming, reduced]);
+
+  const shownPose = phase === 'run' && incoming ? 'out' : 'show';
+  const nextPose = phase === 'run' ? 'show' : 'in';
 
   return (
-    <h1 className="home-hero__title" aria-label={pinned ? `Book Your ${pinned} Now!` : 'Book Your Bus or Train Now!'}>
-      <span aria-hidden="true">Book Your {text} Now!</span>
+    <h1 className="home-hero__title" aria-label={`Book Your ${word} Now!`}>
+      <span aria-hidden="true">
+        Book Your{' '}
+        <span
+          className="home-hero__flip"
+          style={slotWidth ? { '--flip-width': `${slotWidth}px` } : undefined}
+        >
+          <span data-pose={shownPose}>{display}</span>
+          {incoming && <span data-pose={nextPose}>{incoming}</span>}
+        </span>
+        <span ref={measureRef} className="home-hero__flip-measure" aria-hidden="true">{incoming || display}</span>
+        {' '}Now!
+      </span>
     </h1>
   );
 }

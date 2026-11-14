@@ -20,6 +20,14 @@ import Typography from '@mui/material/Typography';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import Navbar from '../components/layout/Navbar';
 import TypingHeadline from '../components/home/TypingHeadline';
+import {
+  amountsForProgress,
+  applyHeroAmounts,
+  installHeroVehicles,
+  modeForProgress,
+  scrollHeroTo,
+  scrollProgress,
+} from '../components/home/heroVehicles';
 import LocationInput from '../components/common/LocationInput';
 import ErrorMessage from '../components/common/ErrorMessage';
 import EmptyState from '../components/common/EmptyState';
@@ -74,6 +82,7 @@ export default function HomePage() {
   const { profile } = useAuth();
   const pageRef = useRef(null);
   const searchSlotRef = useRef(null);
+  const heroScrollRef = useRef(null);
 
   useLayoutEffect(() => {
     const scroller = pageRef.current;
@@ -294,6 +303,204 @@ export default function HomePage() {
   };
 
   const heroMode = mode === 'bus' || mode === 'train' ? mode : 'all';
+  const heroModeRef = useRef(heroMode);
+  const animateHeroRef = useRef(() => {});
+  const heroReadyRef = useRef(false);
+  const fromScrollerRef = useRef(false);
+  heroModeRef.current = heroMode;
+
+  useEffect(() => installHeroVehicles(), []);
+
+  useLayoutEffect(() => {
+    const scroller = heroScrollRef.current;
+    const hero = scroller?.closest('.home-hero');
+    if (!scroller || !hero) return undefined;
+
+    scrollHeroTo(scroller, heroModeRef.current, 'auto');
+
+    let frame = 0;
+    const sync = () => {
+      const progress = scrollProgress(scroller);
+      applyHeroAmounts(hero, amountsForProgress(progress));
+      hero.style.setProperty('--hero-shift', progress.toFixed(4));
+    };
+    const onScroll = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        sync();
+      });
+    };
+    const commitMode = () => {
+      const nearest = modeForProgress(scrollProgress(scroller));
+      setMode((current) => {
+        const currentMode = current === 'bus' || current === 'train' ? current : 'all';
+        const next = nearest === currentMode ? current : nearest === 'all' ? '' : nearest;
+        fromScrollerRef.current = next !== current;
+        return next;
+      });
+    };
+    const onScrollEnd = () => {
+      if (gliding) return;
+      commitMode();
+    };
+    const onResize = () => scrollHeroTo(scroller, heroModeRef.current, 'auto');
+
+    let snapTimer = 0;
+    let glide = 0;
+    let gliding = false;
+    let pointerId = null;
+    let originX = 0;
+    let originY = 0;
+    let originLeft = 0;
+    let axis = null;
+    let wheelAxis = null;
+
+    const stopLeft = (index) => {
+      const width = scroller.clientWidth || 1;
+      return Math.max(0, Math.min(2, index)) * width;
+    };
+
+    const glideTo = (left) => {
+      if (glide) cancelAnimationFrame(glide);
+      const from = scroller.scrollLeft;
+      const dist = left - from;
+      if (Math.abs(dist) < 1) {
+        scroller.scrollLeft = left;
+        sync();
+        glide = 0;
+        gliding = false;
+        commitMode();
+        return;
+      }
+      const duration = Math.min(560, Math.max(340, (Math.abs(dist) / (scroller.clientWidth || 1)) * 460));
+      const start = performance.now();
+      gliding = true;
+      const tick = (now) => {
+        const t = Math.min(1, (now - start) / duration);
+        const eased = 1 - (1 - t) ** 3;
+        scroller.scrollLeft = from + dist * eased;
+        sync();
+        if (t < 1) glide = requestAnimationFrame(tick);
+        else {
+          glide = 0;
+          gliding = false;
+          scroller.scrollLeft = left;
+          sync();
+          commitMode();
+        }
+      };
+      glide = requestAnimationFrame(tick);
+    };
+
+    const settle = () => {
+      const width = scroller.clientWidth || 1;
+      const index = Math.round(scroller.scrollLeft / width);
+      glideTo(stopLeft(index));
+    };
+
+    animateHeroRef.current = (nextMode) => {
+      const max = scroller.scrollWidth - scroller.clientWidth;
+      const stop = nextMode === 'bus' ? 0 : nextMode === 'train' ? 1 : 0.5;
+      glideTo(max * stop);
+    };
+
+    const onWheel = (event) => {
+      const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? scroller.clientWidth : 1;
+      const deltaX = (event.shiftKey ? event.deltaY : event.deltaX) * scale;
+      const deltaY = (event.shiftKey ? event.deltaX : event.deltaY) * scale;
+      if (!wheelAxis) {
+        if (Math.abs(deltaX) < 1 && Math.abs(deltaY) < 1) return;
+        wheelAxis = Math.abs(deltaX) > Math.abs(deltaY) ? 'x' : 'y';
+      }
+      window.clearTimeout(snapTimer);
+      snapTimer = window.setTimeout(() => {
+        const sliding = wheelAxis === 'x';
+        wheelAxis = null;
+        if (sliding) settle();
+      }, 140);
+      if (wheelAxis !== 'x') return;
+      if (glide) cancelAnimationFrame(glide);
+      glide = 0;
+      gliding = false;
+      scroller.scrollLeft += deltaX;
+      sync();
+      event.preventDefault();
+    };
+
+    const onPointerDown = (event) => {
+      if (event.button !== 0) return;
+      if (event.target.closest('a, button, input, textarea, select')) return;
+      if (glide) cancelAnimationFrame(glide);
+      glide = 0;
+      gliding = false;
+      window.clearTimeout(snapTimer);
+      pointerId = event.pointerId;
+      originX = event.clientX;
+      originY = event.clientY;
+      originLeft = scroller.scrollLeft;
+      axis = null;
+    };
+
+    const onPointerMove = (event) => {
+      if (event.pointerId !== pointerId) return;
+      const dx = event.clientX - originX;
+      const dy = event.clientY - originY;
+      if (!axis) {
+        if (Math.hypot(dx, dy) < 8) return;
+        axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+        if (axis === 'y') {
+          pointerId = null;
+          return;
+        }
+        hero.setPointerCapture(event.pointerId);
+      }
+      scroller.scrollLeft = originLeft - dx;
+      sync();
+    };
+
+    const onPointerUp = (event) => {
+      if (event.pointerId !== pointerId) return;
+      if (axis === 'x') settle();
+      pointerId = null;
+      axis = null;
+    };
+
+    scroller.addEventListener('scroll', onScroll, { passive: true });
+    scroller.addEventListener('scrollend', onScrollEnd);
+    hero.addEventListener('wheel', onWheel, { passive: false });
+    hero.addEventListener('pointerdown', onPointerDown);
+    hero.addEventListener('pointermove', onPointerMove);
+    hero.addEventListener('pointerup', onPointerUp);
+    hero.addEventListener('pointercancel', onPointerUp);
+    window.addEventListener('resize', onResize);
+    sync();
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      if (glide) cancelAnimationFrame(glide);
+      window.clearTimeout(snapTimer);
+      scroller.removeEventListener('scroll', onScroll);
+      scroller.removeEventListener('scrollend', onScrollEnd);
+      hero.removeEventListener('wheel', onWheel);
+      hero.removeEventListener('pointerdown', onPointerDown);
+      hero.removeEventListener('pointermove', onPointerMove);
+      hero.removeEventListener('pointerup', onPointerUp);
+      hero.removeEventListener('pointercancel', onPointerUp);
+      window.removeEventListener('resize', onResize);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!heroReadyRef.current) {
+      heroReadyRef.current = true;
+      return;
+    }
+    if (fromScrollerRef.current) {
+      fromScrollerRef.current = false;
+      return;
+    }
+    animateHeroRef.current(heroMode);
+  }, [heroMode]);
 
   const searchRoute = (route) => {
     const nextOrigin = route.origin || '';
@@ -325,6 +532,18 @@ export default function HomePage() {
             src="/hero/train.png"
             alt=""
           />
+          <div
+            ref={heroScrollRef}
+            className="home-hero__scroller"
+            tabIndex={0}
+            aria-label="Slide between bus and train"
+          >
+            <div className="home-hero__track">
+              <div className="home-hero__stop" />
+              <div className="home-hero__stop" />
+              <div className="home-hero__stop" />
+            </div>
+          </div>
           <div className="home-hero__foreground">
             <Navbar variant="hero" />
             <TypingHeadline mode={heroMode} />
