@@ -1,15 +1,22 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import dayjs from 'dayjs';
+import DirectionsBusIcon from '@mui/icons-material/DirectionsBus';
+import TrainIcon from '@mui/icons-material/Train';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import SearchIcon from '@mui/icons-material/Search';
+import RestartAltIcon from '@mui/icons-material/RestartAlt';
+import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import Card from '@mui/material/Card';
+import CardActionArea from '@mui/material/CardActionArea';
+import Chip from '@mui/material/Chip';
+import Container from '@mui/material/Container';
 import Divider from '@mui/material/Divider';
 import MenuItem from '@mui/material/MenuItem';
 import Paper from '@mui/material/Paper';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import SearchIcon from '@mui/icons-material/Search';
-import RestartAltIcon from '@mui/icons-material/RestartAlt';
-import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import Navbar from '../components/layout/Navbar';
 import TypingHeadline from '../components/home/TypingHeadline';
@@ -17,10 +24,8 @@ import LocationInput from '../components/common/LocationInput';
 import ErrorMessage from '../components/common/ErrorMessage';
 import EmptyState from '../components/common/EmptyState';
 import LoadingBlock from '../components/common/LoadingBlock';
-import MuiPagination from '@mui/material/Pagination';
 import { PAGE_SIZE } from '../components/common/Pagination';
-import StatusBadge from '../components/common/StatusBadge';
-import TripCard from '../components/trips/TripCard';
+import ResultsList from '../components/home/ResultsList';
 import PassengerDashboard from '../components/home/PassengerDashboard';
 import { routeService } from '../services/routeService';
 import { tripService } from '../services/tripService';
@@ -265,6 +270,13 @@ export default function HomePage() {
     scrollToResults();
   };
 
+  const handleClearFilters = () => {
+    setMinPrice('');
+    setMaxPrice('');
+    setSort('');
+    runSearch({ minPrice: '', maxPrice: '', sort: '' }, 1);
+  };
+
   const handleReset = () => {
     setOrigin('');
     setDestination('');
@@ -281,6 +293,8 @@ export default function HomePage() {
     setTripLoading(false);
   };
 
+  const heroMode = mode === 'bus' || mode === 'train' ? mode : 'all';
+
   const searchRoute = (route) => {
     const nextOrigin = route.origin || '';
     const nextDestination = route.destination || '';
@@ -295,19 +309,30 @@ export default function HomePage() {
   return (
     <>
       <main ref={pageRef} className="home-page" style={{ flex: 1 }}>
-        <section className="home-hero">
+        <section className="home-hero" data-mode={heroMode}>
           <img
             className="home-hero__bg"
             src="/hero/background.png"
             alt=""
           />
+          <img
+            className="home-hero__vehicle home-hero__bus"
+            src="/hero/bus.png"
+            alt=""
+          />
+          <img
+            className="home-hero__vehicle home-hero__train"
+            src="/hero/train.png"
+            alt=""
+          />
           <div className="home-hero__foreground">
             <Navbar variant="hero" />
-            <TypingHeadline />
+            <TypingHeadline mode={heroMode} />
           </div>
         </section>
 
         <div className="home-sheet">
+          <Container maxWidth="lg">
           <div ref={searchSlotRef} className="home-search-slot">
           <Paper
             className="home-search"
@@ -316,7 +341,7 @@ export default function HomePage() {
             onSubmit={handleSearch}
             sx={(theme) => ({
               width: '100%',
-              borderRadius: '16px',
+              borderRadius: `1rem`,
               padding: '12px 12px 12px 20px',
               backgroundColor: 'background.paper',
               boxShadow: '0 8px 24px rgba(0, 0, 0, 0.08)',
@@ -519,99 +544,117 @@ export default function HomePage() {
           </Paper>
           </div>
 
-          <div className={profile?.role === 'passenger' ? 'home-below' : 'home-below home-below--solo'}>
+          <Box
+            className="home-below"
+            sx={(theme) => ({
+              display: 'grid',
+              alignItems: 'start',
+              columnGap: 4,
+              rowGap: 4,
+              mt: 5,
+              gridTemplateColumns: profile?.role === 'passenger' ? 'minmax(0, 1fr) 360px' : 'minmax(0, 1fr)',
+              [theme.breakpoints.down('md')]: { gridTemplateColumns: 'minmax(0, 1fr)' },
+            })}
+          >
           <div className="home-main">
           {searched && (
-            <div className="home-results">
-              {tripError && <ErrorMessage message={tripError} onRetry={() => runSearch({}, tripPage)} />}
-              <LoadingBlock active={tripLoading} />
-              {!tripLoading && !tripError && trips.length === 0 && (
-                <EmptyState message="No trips found for your search." />
-              )}
-              {!tripLoading && trips.length > 0 && (
-                <>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                    {trips.map((trip) => (
-                      <TripCard key={trip.id} trip={trip} />
-                    ))}
-                  </div>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mt: 2.5, flexWrap: 'wrap' }}>
-                    <Typography variant="body2" color="text.secondary">
-                      {`Showing ${(tripPage - 1) * tripLimit + 1}–${Math.min(tripTotal, tripPage * tripLimit)} of ${tripTotal}`}
-                    </Typography>
-                    <MuiPagination
-                      count={Math.max(1, Math.ceil(tripTotal / Math.max(1, tripLimit)))}
-                      page={tripPage}
-                      color="primary"
-                      shape="rounded"
-                      onChange={(_, nextPage) => {
-                        if (nextPage !== tripPage) runSearch({}, nextPage);
-                      }}
-                    />
-                  </Box>
-                </>
-              )}
-            </div>
+            <ResultsList
+              trips={trips}
+              loading={tripLoading}
+              error={tripError}
+              total={tripTotal}
+              page={tripPage}
+              limit={tripLimit}
+              mode={mode}
+              onPageChange={(nextPage) => runSearch({}, nextPage)}
+              onRetry={() => runSearch({}, tripPage)}
+              onClearFilters={handleClearFilters}
+            />
           )}
-          <h2 style={{ fontSize: '1.25rem', marginBottom: '0.75rem' }}>Popular routes</h2>
+          <Typography variant="h5" component="h2" fontWeight={700} color="text.primary" sx={{ mb: 2 }}>
+            Popular routes
+          </Typography>
           {error && <ErrorMessage message={error} onRetry={loadRoutes} />}
           <LoadingBlock active={loading} />
           {!loading && !error && routes.length === 0 && (
             <EmptyState message="No popular routes yet." />
           )}
           {!loading && routes.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-              {routes.map((route) => (
-                <button
-                  key={route.id}
-                  type="button"
-                  onClick={() => searchRoute(route)}
-                  style={{
-                    display: 'block',
-                    width: '100%',
-                    textAlign: 'left',
-                    textDecoration: 'none',
-                    color: 'inherit',
-                    background: 'var(--color-bg)',
-                    border: '1px solid var(--color-border)',
-                    borderRadius: '4px',
-                    padding: '0.75rem 1rem',
-                    cursor: 'pointer',
-                    font: 'inherit',
-                  }}
-                >
-                  <strong style={{ color: 'var(--color-primary)', textDecoration: 'underline' }}>
-                    {route.origin} → {route.destination}
-                  </strong>
-                  <div style={{ marginTop: '0.35rem', display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                    <StatusBadge>{route.mode || 'bus'}</StatusBadge>
-                    <span style={{ color: 'var(--color-muted)', fontSize: '0.9rem' }}>
-                      {route.distance_km} km · {route.booking_count} bookings
-                    </span>
-                  </div>
-                </button>
-              ))}
-            </div>
+            <Box
+              sx={(theme) => ({
+                display: 'grid',
+                gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                gap: 2,
+                [theme.breakpoints.down('sm')]: { gridTemplateColumns: 'minmax(0, 1fr)' },
+              })}
+            >
+              {routes.map((route) => {
+                const count = Number(route.booking_count) || 0;
+                const bookings = count === 0 ? 'No bookings yet' : `${count} ${count === 1 ? 'booking' : 'bookings'}`;
+                const mode = route.mode === 'train' ? 'Train' : 'Bus';
+                return (
+                  <Card
+                    key={route.id}
+                    variant="outlined"
+                    sx={(theme) => ({
+                      borderColor: 'divider',
+                      borderRadius: `${theme.shape.borderRadius * 3}px`,
+                      transition: 'border-color 150ms, box-shadow 150ms',
+                      '&:hover': { borderColor: 'primary.main', boxShadow: 2 },
+                    })}
+                  >
+                    <CardActionArea onClick={() => searchRoute(route)} sx={{ p: 2.5, height: '100%' }}>
+                      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+                        <Typography variant="subtitle1" fontWeight={700} color="text.primary">
+                          {route.origin} → {route.destination}
+                        </Typography>
+                        <ChevronRightIcon fontSize="small" color="action" />
+                      </Box>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 1.5 }}>
+                        <Chip
+                          size="small"
+                          variant="outlined"
+                          label={mode}
+                          icon={mode === 'Train' ? <TrainIcon /> : <DirectionsBusIcon />}
+                        />
+                        <Typography variant="body2" color="text.secondary">
+                          {route.distance_km} km · {bookings}
+                        </Typography>
+                      </Box>
+                    </CardActionArea>
+                  </Card>
+                );
+              })}
+            </Box>
           )}
-
-          <p style={{ marginTop: '1.5rem', fontSize: '0.9rem' }}>
-            {backendStatus === 'checking' && (
-              <span style={{ color: 'var(--color-muted)' }}>Checking backend…</span>
-            )}
-            {backendStatus === 'online' && (
-              <span style={{ color: '#388E3C', fontWeight: '500' }}>Backend: online</span>
-            )}
-            {backendStatus === 'unreachable' && (
-              <span style={{ color: 'var(--color-error)', fontWeight: '500' }}>Backend: unreachable</span>
-            )}
-          </p>
           </div>
           {profile?.role === 'passenger' && (
             <aside className="home-trips-rail">
+              <Typography variant="h5" component="h2" fontWeight={700} color="text.primary" sx={{ mb: 2 }}>
+                Your trips
+              </Typography>
               <PassengerDashboard />
             </aside>
           )}
-          </div>
+          </Box>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 6, mb: 4 }}>
+            <Box
+              sx={{
+                width: (theme) => theme.spacing(1),
+                height: (theme) => theme.spacing(1),
+                borderRadius: '50%',
+                bgcolor: backendStatus === 'unreachable' ? 'error.main' : backendStatus === 'online' ? 'success.main' : 'action.disabled',
+              }}
+            />
+            <Typography variant="caption" color="text.secondary">
+              {backendStatus === 'unreachable'
+                ? 'Service unavailable'
+                : backendStatus === 'checking'
+                  ? 'Checking status…'
+                  : 'All systems operational'}
+            </Typography>
+          </Box>
+          </Container>
         </div>
       </main>
     </>

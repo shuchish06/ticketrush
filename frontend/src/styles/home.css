@@ -18,6 +18,12 @@ body:has(.home-page),
   background-attachment: fixed;
 }
 
+@property --span {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
 .home-hero {
   position: relative;
   height: 100vh;
@@ -25,6 +31,7 @@ body:has(.home-page),
   background: transparent;
   scroll-snap-align: start;
   scroll-snap-stop: always;
+  container-type: size;
 }
 
 .home-hero__bg {
@@ -37,6 +44,41 @@ body:has(.home-page),
   pointer-events: none;
   -webkit-mask-image: linear-gradient(180deg, #000 78%, transparent 100%);
   mask-image: linear-gradient(180deg, #000 78%, transparent 100%);
+}
+
+.home-hero__vehicle {
+  --wheel-pad: 0;
+  position: absolute;
+  z-index: 0;
+  width: calc(var(--span) * 100%);
+  height: auto;
+  bottom: max(9.5rem, calc(50cqh - 0.19153 * max(100cqh, 75cqw) - var(--wheel-pad) * var(--span) * 100cqw));
+  pointer-events: none;
+  user-select: none;
+  opacity: 0;
+  transition: opacity 320ms ease, width 480ms ease, bottom 480ms ease;
+}
+
+.home-hero__bus {
+  --wheel-pad: 0.02055;
+  left: 0;
+}
+
+.home-hero__train {
+  --wheel-pad: 0.04828;
+  right: 0;
+}
+
+.home-hero[data-mode="all"] .home-hero__bus,
+.home-hero[data-mode="all"] .home-hero__train {
+  --span: 0.35;
+  opacity: 1;
+}
+
+.home-hero[data-mode="bus"] .home-hero__bus,
+.home-hero[data-mode="train"] .home-hero__train {
+  --span: 0.43;
+  opacity: 1;
 }
 
 .home-hero__foreground {
@@ -78,9 +120,9 @@ body:has(.home-page),
   scroll-snap-align: start;
   scroll-snap-stop: always;
   scroll-margin-top: 24px;
-  width: min(1040px, calc(100% - 64px));
+  width: 100%;
   height: auto;
-  margin: -120px auto 0;
+  margin: -120px 0 0;
 }
 
 .home-search .MuiOutlinedInput-notchedOutline,
@@ -186,22 +228,8 @@ body:has(.home-page),
   padding-left: 0 !important;
 }
 
-.home-below {
-  width: min(1040px, calc(100% - 64px));
-  margin: 0 auto;
-  padding: 1.75rem 0 3rem;
-  display: grid;
-  grid-template-columns: minmax(0, 0.7fr) minmax(0, 0.3fr);
-  column-gap: 24px;
-  align-items: start;
-}
-
-.home-below--solo {
-  grid-template-columns: minmax(0, 1fr);
-}
-
 .home-results {
-  margin-bottom: 1.75rem;
+  margin-bottom: 2.5rem;
 }
 
 .home-trips-rail {
@@ -210,8 +238,13 @@ body:has(.home-page),
 }
 
 @media (max-width: 900px) {
-  .home-below {
-    grid-template-columns: minmax(0, 1fr);
+  .home-main {
+    order: 2;
+  }
+
+  .home-trips-rail {
+    order: 1;
+    position: static;
   }
 
   .home-search-extra {

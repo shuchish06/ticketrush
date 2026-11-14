@@ -9,11 +9,16 @@ function prefersReducedMotion() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-export default function TypingHeadline() {
+export default function TypingHeadline({ mode = 'all' }) {
+  const pinned = mode === 'bus' ? 'Bus' : mode === 'train' ? 'Train' : '';
   const [reduced] = useState(prefersReducedMotion);
-  const [text, setText] = useState(WORDS[0]);
+  const [text, setText] = useState(pinned || WORDS[0]);
 
   useEffect(() => {
+    if (pinned) {
+      setText(pinned);
+      return undefined;
+    }
     if (reduced) return undefined;
 
     let cancelled = false;
@@ -65,10 +70,10 @@ export default function TypingHeadline() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [reduced]);
+  }, [reduced, pinned]);
 
   return (
-    <h1 className="home-hero__title" aria-label="Book Your Bus or Train Now!">
+    <h1 className="home-hero__title" aria-label={pinned ? `Book Your ${pinned} Now!` : 'Book Your Bus or Train Now!'}>
       <span aria-hidden="true">Book Your {text} Now!</span>
     </h1>
   );

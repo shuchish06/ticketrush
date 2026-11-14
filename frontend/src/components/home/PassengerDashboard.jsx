@@ -1,9 +1,24 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link as RouterLink } from 'react-router-dom';
+import dayjs from 'dayjs';
+import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
+import EventIcon from '@mui/icons-material/Event';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Chip from '@mui/material/Chip';
+import Divider from '@mui/material/Divider';
+import Paper from '@mui/material/Paper';
+import Typography from '@mui/material/Typography';
 import ErrorMessage from '../common/ErrorMessage';
 import LoadingBlock from '../common/LoadingBlock';
 import { userService } from '../../services/userService';
-import { formatWhen } from '../../utils/format';
+
+function formatTripWhen(value) {
+  if (!value) return '—';
+  const date = dayjs(value);
+  if (!date.isValid()) return '—';
+  return date.format('ddd, D MMM YYYY · h:mm A');
+}
 
 export default function PassengerDashboard() {
   const [data, setData] = useState(null);
@@ -28,33 +43,58 @@ export default function PassengerDashboard() {
   }, []);
 
   return (
-    <section
-      style={{
-        border: '1px solid var(--color-border)',
-        borderRadius: '4px',
-        padding: '1rem 1.25rem',
-        background: '#fff',
-      }}
+    <Paper
+      variant="outlined"
+      sx={(theme) => ({
+        borderRadius: `${theme.shape.borderRadius * 3}px`,
+        p: 3,
+        borderColor: 'divider',
+      })}
     >
-      <h2 style={{ fontSize: '1.15rem', marginBottom: '0.75rem' }}>Your trips</h2>
       {error && <ErrorMessage message={error} onRetry={load} />}
       <LoadingBlock active={loading} />
       {!loading && data && (
         <>
           {data.next_trip ? (
-            <p style={{ marginBottom: '0.75rem' }}>
-              Next: {data.next_trip.origin} → {data.next_trip.destination} on{' '}
-              {formatWhen(data.next_trip.departure_time)}{' '}
-              <Link to={`/bookings/${data.next_trip.booking_id}`}>View ticket</Link>
-            </p>
+            <Box>
+              <Typography variant="overline" color="text.secondary" display="block">
+                Next trip
+              </Typography>
+              <Typography variant="h6" fontWeight={600} color="text.primary">
+                {data.next_trip.origin} → {data.next_trip.destination}
+              </Typography>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 1 }}>
+                <EventIcon fontSize="small" color="action" />
+                <Typography variant="body2" color="text.secondary">
+                  {formatTripWhen(data.next_trip.departure_time)}
+                </Typography>
+              </Box>
+              <Button
+                component={RouterLink}
+                to={`/bookings/${data.next_trip.booking_id}`}
+                variant="outlined"
+                color="primary"
+                size="small"
+                fullWidth
+                endIcon={<ArrowForwardIcon />}
+                sx={{ mt: 2 }}
+              >
+                View ticket
+              </Button>
+            </Box>
           ) : (
-            <p style={{ marginBottom: '0.75rem', color: 'var(--color-muted)' }}>No upcoming trip.</p>
+            <Typography variant="body2" color="text.secondary">
+              No upcoming trips. Search a route to get started.
+            </Typography>
           )}
-          <p style={{ color: 'var(--color-muted)', fontSize: '0.95rem' }}>
-            Upcoming {data.upcoming_count} · Past {data.past_count} · Cancelled {data.cancelled_count}
-          </p>
+          <Divider sx={{ my: 2 }} />
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+            <Chip size="small" variant="outlined" color="success" label={`Upcoming ${data.upcoming_count}`} />
+            <Chip size="small" variant="outlined" label={`Past ${data.past_count}`} />
+            <Chip size="small" variant="outlined" color="error" label={`Cancelled ${data.cancelled_count}`} />
+          </Box>
         </>
       )}
-    </section>
+    </Paper>
   );
 }

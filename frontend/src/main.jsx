@@ -78,7 +78,35 @@ const theme = createTheme({
     },
     MuiButton: {
       styleOverrides: {
-        root: { textTransform: 'none', fontWeight: 600 },
+        root: ({ theme: current }) => ({
+          textTransform: 'none',
+          fontWeight: 600,
+          borderRadius: current.shape.borderRadius * 2,
+        }),
+      },
+    },
+    MuiCard: {
+      styleOverrides: {
+        root: ({ theme: current }) => ({
+          borderRadius: current.shape.borderRadius * 3,
+        }),
+      },
+    },
+    MuiChip: {
+      styleOverrides: {
+        root: ({ theme: current, ownerState }) => ({
+          borderRadius: current.shape.borderRadius * 1.5,
+          height: 24,
+          ...(ownerState.color === 'default' || !ownerState.color
+            ? { color: current.palette.text.secondary, borderColor: current.palette.divider }
+            : {}),
+        }),
+      },
+    },
+    MuiLink: {
+      defaultProps: { underline: 'hover', color: 'primary' },
+      styleOverrides: {
+        root: { fontWeight: 600 },
       },
     },
   },
