@@ -1,0 +1,119 @@
+html:has(.home-page),
+body:has(.home-page),
+#root:has(.home-page) {
+  height: 100%;
+  overflow: hidden;
+}
+
+.home-page {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scroll-snap-type: y mandatory;
+  font-family: "Poppins", system-ui, sans-serif;
+  background-color: #f6fbf9;
+  background-image: linear-gradient(180deg, #c7efe8 0%, #dff4ef 22%, #f6fbf9 58%);
+  background-attachment: fixed;
+}
+
+.home-hero {
+  position: relative;
+  height: 100vh;
+  overflow: hidden;
+  background: transparent;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
+.home-hero__bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(180deg, #000 78%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 78%, transparent 100%);
+}
+
+.home-hero__foreground {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 1.25rem 0 140px;
+}
+
+.home-hero .site-nav__inner,
+.home-hero__title {
+  width: 1100px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.home-hero__title {
+  margin-top: 0.85rem;
+  margin-bottom: 0.35rem;
+  text-align: center;
+  color: #17302e;
+  font-size: 3.15rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+
+.home-sheet {
+  min-height: 100vh;
+  background: transparent;
+}
+
+.home-search-slot {
+  position: sticky;
+  top: 24px;
+  z-index: 5;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  scroll-margin-top: 24px;
+  width: min(1040px, calc(100% - 64px));
+  height: auto;
+  margin: -160px auto 0;
+}
+
+.home-search .MuiOutlinedInput-notchedOutline,
+.home-search .MuiPickersOutlinedInput-notchedOutline,
+.home-search .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline,
+.home-search .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline,
+.home-search .MuiPickersOutlinedInput-root:hover .MuiPickersOutlinedInput-notchedOutline,
+.home-search .MuiPickersOutlinedInput-root.Mui-focused .MuiPickersOutlinedInput-notchedOutline {
+  border: none !important;
+}
+
+.home-search input[type='text'],
+.home-search input[type='text']:focus {
+  border: none !important;
+  outline: none;
+  background-color: transparent;
+  box-shadow: none;
+  padding-left: 0;
+}
+
+.home-search .MuiAutocomplete-inputRoot,
+.home-search .MuiAutocomplete-input,
+.home-search .MuiOutlinedInput-root,
+.home-search .MuiOutlinedInput-input,
+.home-search .MuiSelect-select,
+.home-search .MuiPickersOutlinedInput-root,
+.home-search .MuiPickersInputBase-sectionsContainer,
+.home-search .MuiPickersSectionList-root {
+  padding-left: 0 !important;
+}
+
+.home-below {
+  width: 1100px;
+  margin: 0 auto;
+  padding: 1.75rem 0 3rem;
+}

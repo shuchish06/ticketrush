@@ -1,79 +1,36 @@
-import React from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
-
-const navStyle = {
-  backgroundColor: 'var(--color-primary)',
-  color: '#ffffff',
-  padding: '0 1rem',
-};
-
-const innerStyle = {
-  maxWidth: '1000px',
-  margin: '0 auto',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  minHeight: '56px',
-  gap: '1rem',
-  flexWrap: 'wrap',
-  padding: '0.4rem 0',
-};
-
-const brandStyle = {
-  color: '#ffffff',
-  fontWeight: '700',
-  fontSize: '1.25rem',
-  textDecoration: 'none',
-  letterSpacing: '0.5px',
-};
-
-const navLinksStyle = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: '0.85rem',
-  listStyle: 'none',
-  flexWrap: 'wrap',
-};
-
-const navLinkStyle = {
-  color: '#ffffff',
-  textDecoration: 'none',
-  fontSize: '0.95rem',
-  fontWeight: '500',
-};
-
-const logoutBtnStyle = {
-  background: 'transparent',
-  border: '1px solid rgba(255,255,255,0.6)',
-  color: '#ffffff',
-  padding: '0.3rem 0.75rem',
-  borderRadius: '4px',
-  cursor: 'pointer',
-  fontSize: '0.95rem',
-  fontWeight: '500',
-};
-
-const PASSENGER_LINKS = [
-  { to: '/', label: 'Home' },
-  { to: '/bookings', label: 'My Bookings' },
-  { to: '/profile', label: 'Profile' },
-];
+import '../../styles/nav.css';
 
 const ADMIN_LINKS = [
-  { to: '/admin', label: 'Admin Dashboard' },
+  { to: '/admin', label: 'Admin' },
   { to: '/admin/routes', label: 'Routes' },
   { to: '/admin/trips', label: 'Trips' },
   { to: '/admin/bookings', label: 'Bookings' },
   { to: '/admin/users', label: 'Users' },
 ];
 
-export default function Navbar() {
+export default function Navbar({ variant = 'bar' }) {
   const { user, profile, logout } = useAuth();
   const navigate = useNavigate();
-  const links = profile?.role === 'admin' ? ADMIN_LINKS : user ? PASSENGER_LINKS : [];
+  const [menuOpen, setMenuOpen] = useState(false);
+  const accountRef = useRef(null);
+  const isAdmin = profile?.role === 'admin';
+
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const onPointer = (event) => {
+      if (accountRef.current && !accountRef.current.contains(event.target)) {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointer);
+    return () => document.removeEventListener('mousedown', onPointer);
+  }, [menuOpen]);
 
   const handleLogout = async () => {
+    setMenuOpen(false);
     try {
       await logout();
       navigate('/');
@@ -82,56 +39,61 @@ export default function Navbar() {
     }
   };
 
+  const onAvatarClick = () => {
+    if (!user) {
+      navigate('/login');
+      return;
+    }
+    setMenuOpen((open) => !open);
+  };
+
   return (
-    <nav style={navStyle}>
-      <div style={innerStyle}>
-        <Link to="/" style={brandStyle}>
-          YatraGo
+    <nav className={`site-nav site-nav--${variant}`} aria-label="Main">
+      <div className="site-nav__inner">
+        <Link to="/" className="site-nav__logo" aria-label="YatraGo home">
+          <img src="/brand/logo.png" alt="YatraGo" />
         </Link>
-        <ul style={navLinksStyle}>
-          {!user && (
-            <li>
-              <Link to="/trips" style={navLinkStyle}>
-                Trips
-              </Link>
-            </li>
-          )}
-          {links.map((link) => (
-            <li key={link.to}>
-              <Link to={link.to} style={navLinkStyle}>
-                {link.label}
-              </Link>
-            </li>
-          ))}
-          {user ? (
-            <li>
-              <button type="button" onClick={handleLogout} style={logoutBtnStyle}>
-                Logout
-              </button>
-            </li>
-          ) : (
-            <>
-              <li>
-                <Link to="/login" style={navLinkStyle}>
-                  Log In
-                </Link>
-              </li>
-              <li>
-                <Link
-                  to="/signup"
-                  style={{
-                    ...navLinkStyle,
-                    border: '1px solid rgba(255,255,255,0.6)',
-                    padding: '0.3rem 0.75rem',
-                    borderRadius: '4px',
-                  }}
+        <ul className="site-nav__links">
+          {isAdmin &&
+            ADMIN_LINKS.map((link) => (
+              <li key={link.to}>
+                <NavLink
+                  to={link.to}
+                  end={link.to === '/admin'}
+                  className={({ isActive }) =>
+                    isActive ? 'site-nav__link site-nav__link--active' : 'site-nav__link'
+                  }
                 >
-                  Sign Up
+                  {link.label}
+                </NavLink>
+              </li>
+            ))}
+        </ul>
+        <div className="site-nav__account" ref={accountRef}>
+          <button
+            type="button"
+            className="site-nav__avatar"
+            aria-label={user ? 'Account menu' : 'Log in'}
+            aria-expanded={user ? menuOpen : undefined}
+            onClick={onAvatarClick}
+          >
+            <img src="/brand/avatar.png" alt="" />
+          </button>
+          {user && menuOpen && (
+            <ul className="site-nav__menu">
+              <li>
+                <Link to="/profile" onClick={() => setMenuOpen(false)}>
+                  Profile
                 </Link>
               </li>
-            </>
+              <li>
+                <button type="button" onClick={handleLogout}>
+                  Logout
+                </button>
+              </li>
+            </ul>
           )}
-        </ul>
+        </div>
       </div>
     </nav>
   );

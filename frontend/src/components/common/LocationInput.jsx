@@ -1,25 +1,16 @@
 import React, { useEffect, useState } from 'react';
+import Autocomplete, { createFilterOptions } from '@mui/material/Autocomplete';
+import Box from '@mui/material/Box';
+import TextField from '@mui/material/TextField';
+import Typography from '@mui/material/Typography';
 import { locationService } from '../../services/locationService';
 
-const listStyle = {
-  position: 'absolute',
-  zIndex: 5,
-  left: 0,
-  right: 0,
-  top: '100%',
-  margin: 0,
-  padding: 0,
-  listStyle: 'none',
-  backgroundColor: 'var(--color-bg)',
-  border: '1px solid var(--color-border)',
-  borderRadius: '4px',
-  maxHeight: '220px',
-  overflowY: 'auto',
-};
+const filterLocations = createFilterOptions({
+  stringify: (option) => `${option.name} ${option.code ?? ''} ${option.kind ?? ''}`,
+});
 
 export default function LocationInput({ id, label, value, onChange, placeholder, kind = '' }) {
   const [options, setOptions] = useState([]);
-  const [open, setOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -38,48 +29,63 @@ export default function LocationInput({ id, label, value, onChange, placeholder,
   }, [value, kind]);
 
   return (
-    <div style={{ position: 'relative' }}>
-      <label htmlFor={id}>{label}</label>
-      <input
+    <Box>
+      <Typography
+        component="label"
+        htmlFor={id}
+        variant="subtitle2"
+        sx={{ display: 'block', mb: 0.5, color: 'text.secondary', textAlign: 'left' }}
+      >
+        {label}
+      </Typography>
+      <Autocomplete
+        fullWidth
+        freeSolo
         id={id}
-        type="text"
-        placeholder={placeholder}
-        value={value}
-        autoComplete="off"
-        onChange={(event) => {
-          onChange(event.target.value);
-          setOpen(true);
+        openOnFocus
+        forcePopupIcon={false}
+        options={options}
+        inputValue={value}
+        filterOptions={filterLocations}
+        getOptionLabel={(option) => (typeof option === 'string' ? option : option.name)}
+        onInputChange={(_, next, reason) => {
+          if (reason === 'input' || reason === 'clear') onChange(next);
         }}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setTimeout(() => setOpen(false), 150)}
-      />
-      {open && options.length > 0 && (
-        <ul role="listbox" style={listStyle}>
-          {options.map((option) => (
-            <li key={option.id}>
-              <button
-                type="button"
-                onMouseDown={(event) => {
-                  event.preventDefault();
-                  onChange(option.name);
-                  setOpen(false);
-                }}
-                style={{
-                  width: '100%',
-                  textAlign: 'left',
-                  background: 'transparent',
-                  border: 'none',
-                  padding: '0.45rem 0.75rem',
-                  cursor: 'pointer',
-                }}
-              >
-                {option.name}
-                {option.code ? ` (${option.code})` : ''} · {option.kind}
-              </button>
+        onChange={(_, next) => {
+          if (typeof next === 'string') onChange(next);
+          else if (next) onChange(next.name);
+          else onChange('');
+        }}
+        slotProps={{
+          popper: {
+            placement: 'top-start',
+            style: { width: 'max-content' },
+          },
+          paper: {
+            sx: { width: 'max-content', minWidth: 320, maxWidth: 480 },
+          },
+          listbox: { style: { maxHeight: 240 } },
+        }}
+        renderOption={(props, option) => {
+          const { key, ...rest } = props;
+          return (
+            <li key={key} {...rest}>
+              {option.name}
+              {option.code ? ` (${option.code})` : ''} · {option.kind}
             </li>
-          ))}
-        </ul>
-      )}
-    </div>
+          );
+        }}
+        renderInput={(params) => (
+          <TextField
+            {...params}
+            placeholder={placeholder}
+            variant="outlined"
+            size="medium"
+            fullWidth
+            hiddenLabel
+          />
+        )}
+      />
+    </Box>
   );
 }

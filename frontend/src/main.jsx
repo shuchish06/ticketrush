@@ -1,10 +1,95 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
+import { ThemeProvider, createTheme } from '@mui/material/styles';
+import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
+import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import App from './App';
 import './styles/global.css';
 
+const theme = createTheme({
+  shape: { borderRadius: 4 },
+  palette: {
+    primary: { main: '#2F9E8F' },
+    secondary: { main: '#F2994A', dark: '#E0842F', contrastText: '#3A2108' },
+    text: { primary: '#17302E', secondary: 'rgba(0, 0, 0, 0.6)' },
+    divider: 'rgba(0, 0, 0, 0.12)',
+    background: { paper: '#FFFFFF' },
+  },
+  typography: {
+    fontFamily: '"Poppins", system-ui, sans-serif',
+    body1: { fontSize: '1rem', lineHeight: 1.5, fontWeight: 400 },
+    subtitle2: { fontSize: '0.875rem', lineHeight: 1.4, fontWeight: 600 },
+    button: { fontWeight: 600, textTransform: 'none' },
+  },
+  components: {
+    MuiTextField: {
+      defaultProps: { variant: 'outlined', size: 'medium' },
+    },
+    MuiOutlinedInput: {
+      styleOverrides: {
+        root: ({ theme: current }) => ({
+          borderRadius: current.shape.borderRadius * 2,
+          backgroundColor: current.palette.background.paper,
+          '& .MuiOutlinedInput-notchedOutline': {
+            borderColor: current.palette.divider,
+          },
+          '&:hover .MuiOutlinedInput-notchedOutline': {
+            borderColor: 'rgba(23, 48, 46, 0.4)',
+          },
+          '&.Mui-focused .MuiOutlinedInput-notchedOutline': {
+            borderWidth: 2,
+            borderColor: current.palette.primary.main,
+          },
+          '& .MuiOutlinedInput-input::placeholder': {
+            color: current.palette.text.secondary,
+            opacity: 1,
+          },
+        }),
+        input: {
+          fontWeight: 400,
+        },
+      },
+    },
+    MuiSelect: {
+      styleOverrides: {
+        icon: ({ theme: current }) => ({
+          fontSize: 20,
+          color: current.palette.action.active,
+        }),
+      },
+    },
+    MuiPickersOutlinedInput: {
+      styleOverrides: {
+        root: ({ theme: current }) => ({
+          borderRadius: current.shape.borderRadius * 2,
+          backgroundColor: current.palette.background.paper,
+          '& .MuiPickersOutlinedInput-notchedOutline': {
+            borderColor: current.palette.divider,
+          },
+          '&:hover .MuiPickersOutlinedInput-notchedOutline': {
+            borderColor: 'rgba(23, 48, 46, 0.4)',
+          },
+          '&.Mui-focused .MuiPickersOutlinedInput-notchedOutline': {
+            borderWidth: 2,
+            borderColor: current.palette.primary.main,
+          },
+        }),
+      },
+    },
+    MuiButton: {
+      styleOverrides: {
+        root: { textTransform: 'none', fontWeight: 600 },
+      },
+    },
+  },
+});
+
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <App />
+    <ThemeProvider theme={theme}>
+      <LocalizationProvider dateAdapter={AdapterDayjs}>
+        <App />
+      </LocalizationProvider>
+    </ThemeProvider>
   </React.StrictMode>
 );

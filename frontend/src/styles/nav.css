@@ -1,0 +1,122 @@
+.site-nav {
+  font-family: "Poppins", system-ui, sans-serif;
+  color: #17302e;
+}
+
+.site-nav--bar {
+  background: #e3f4ef;
+  padding: 0.65rem 1rem;
+}
+
+.site-nav--hero {
+  background: transparent;
+  padding: 0.15rem 0 0.35rem;
+}
+
+.site-nav__inner {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 1rem;
+  max-width: 1000px;
+  margin: 0 auto;
+}
+
+.site-nav--hero .site-nav__inner {
+  max-width: none;
+}
+
+.site-nav__logo {
+  justify-self: start;
+  display: flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.site-nav__logo img {
+  height: 34px;
+  width: auto;
+}
+
+.site-nav__links {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.35rem;
+  list-style: none;
+  flex-wrap: wrap;
+}
+
+.site-nav__link {
+  color: #17302e;
+  text-decoration: none;
+  font-size: 0.95rem;
+  font-weight: 500;
+}
+
+.site-nav__link:hover {
+  text-decoration: none;
+  color: #237d71;
+}
+
+.site-nav__link--active {
+  color: #2f9e8f;
+}
+
+.site-nav__account {
+  justify-self: end;
+  position: relative;
+}
+
+.site-nav__avatar {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  display: block;
+}
+
+.site-nav__avatar img {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.site-nav__menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  min-width: 160px;
+  margin: 0;
+  padding: 0.35rem;
+  list-style: none;
+  background: #ffffff;
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(23, 48, 46, 0.14);
+  z-index: 20;
+}
+
+.site-nav__menu a,
+.site-nav__menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  color: #17302e;
+  text-decoration: none;
+  font: 500 0.9rem "Poppins", system-ui, sans-serif;
+  padding: 0.55rem 0.75rem;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.site-nav__menu a:hover,
+.site-nav__menu button:hover {
+  background: #e3f4ef;
+  text-decoration: none;
+}

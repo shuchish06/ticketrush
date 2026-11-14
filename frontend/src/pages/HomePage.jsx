@@ -1,8 +1,17 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import dayjs from 'dayjs';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Divider from '@mui/material/Divider';
+import MenuItem from '@mui/material/MenuItem';
+import Paper from '@mui/material/Paper';
+import TextField from '@mui/material/TextField';
+import Typography from '@mui/material/Typography';
+import SearchIcon from '@mui/icons-material/Search';
+import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
+import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import Navbar from '../components/layout/Navbar';
-import PageContainer from '../components/layout/PageContainer';
-import Button from '../components/common/Button';
 import LocationInput from '../components/common/LocationInput';
 import ErrorMessage from '../components/common/ErrorMessage';
 import EmptyState from '../components/common/EmptyState';
@@ -12,39 +21,23 @@ import PassengerDashboard from '../components/home/PassengerDashboard';
 import { routeService } from '../services/routeService';
 import { healthService } from '../services/healthService';
 import { useAuth } from '../hooks/useAuth';
+import '../styles/home.css';
 
-const headlineStyle = {
-  fontSize: '2rem',
-  fontWeight: '700',
-  color: 'var(--color-text)',
-  marginBottom: '0.5rem',
-};
-
-const subStyle = {
-  color: 'var(--color-muted)',
-  marginBottom: '2rem',
-  fontSize: '1.05rem',
-};
-
-const formCardStyle = {
-  backgroundColor: 'var(--color-surface)',
-  border: '1px solid var(--color-border)',
-  borderRadius: '4px',
-  padding: '1.5rem',
-  marginBottom: '2rem',
-  maxWidth: '640px',
-};
-
-const fieldStyle = {
-  marginBottom: '1rem',
-};
-
-const modeRowStyle = {
-  display: 'flex',
-  gap: '0.5rem',
-  flexWrap: 'wrap',
-  marginBottom: '1rem',
-};
+function SearchDivider() {
+  return (
+    <Divider
+      orientation="vertical"
+      aria-hidden
+      sx={(theme) => ({
+        height: 40,
+        alignSelf: 'end',
+        mb: '8px',
+        borderColor: 'divider',
+        [theme.breakpoints.down('md')]: { display: 'none' },
+      })}
+    />
+  );
+}
 
 export default function HomePage() {
   const [origin, setOrigin] = useState('');
@@ -57,6 +50,35 @@ export default function HomePage() {
   const [backendStatus, setBackendStatus] = useState('checking');
   const navigate = useNavigate();
   const { profile } = useAuth();
+  const pageRef = useRef(null);
+  const searchSlotRef = useRef(null);
+
+  useEffect(() => {
+    const scroller = pageRef.current;
+    const slot = searchSlotRef.current;
+    if (!scroller || !slot) return undefined;
+
+    const snapTarget = () => slot.offsetTop - scroller.offsetTop - 24;
+
+    const onScroll = () => {
+      const target = snapTarget();
+      if (target == null) return;
+      if (scroller.scrollTop < target - 2) scroller.style.scrollSnapType = 'y mandatory';
+    };
+
+    const onScrollEnd = () => {
+      const target = snapTarget();
+      if (target == null) return;
+      if (scroller.scrollTop >= target - 2) scroller.style.scrollSnapType = 'none';
+    };
+
+    scroller.addEventListener('scroll', onScroll, { passive: true });
+    scroller.addEventListener('scrollend', onScrollEnd);
+    return () => {
+      scroller.removeEventListener('scroll', onScroll);
+      scroller.removeEventListener('scrollend', onScrollEnd);
+    };
+  }, []);
 
   const loadRoutes = async () => {
     setLoading(true);
@@ -98,71 +120,155 @@ export default function HomePage() {
     return `/trips?${params.toString()}`;
   };
 
+  const headline = mode === 'train' ? 'Book Your Train Now!' : 'Book Your Bus Now!';
+
   return (
     <>
-      <Navbar />
-      <main style={{ flex: 1, paddingTop: '2rem', paddingBottom: '2rem' }}>
-        <PageContainer>
-          <h1 style={headlineStyle}>YatraGo – Book Your Bus &amp; Train Seats</h1>
-          <p style={subStyle}>Find seats on buses and trains. Search by city, date, and mode.</p>
-          {profile?.role === 'passenger' && <PassengerDashboard />}
+      <main ref={pageRef} className="home-page" style={{ flex: 1 }}>
+        <section className="home-hero">
+          <img
+            className="home-hero__bg"
+            src="/hero/background.png"
+            alt=""
+          />
+          <div className="home-hero__foreground">
+            <Navbar variant="hero" />
+            <h1 className="home-hero__title">{headline}</h1>
+          </div>
+        </section>
 
-          <div style={formCardStyle}>
-            <form onSubmit={handleSearch}>
-              <div style={fieldStyle}>
+        <div className="home-sheet">
+          <div ref={searchSlotRef} className="home-search-slot">
+          <Paper
+            className="home-search"
+            component="form"
+            elevation={0}
+            onSubmit={handleSearch}
+            sx={(theme) => ({
+              width: '100%',
+              borderRadius: '16px',
+              padding: '16px 16px 8px 8px',
+              backgroundColor: 'background.paper',
+              boxShadow: '0 8px 24px rgba(0, 0, 0, 0.08)',
+            })}
+          >
+            <Box
+              sx={(theme) => ({
+                display: 'grid',
+                alignItems: 'end',
+                columnGap: 2,
+                rowGap: 2,
+                gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 0.8fr) auto minmax(0, 0.7fr) auto',
+                [theme.breakpoints.down('md')]: {
+                  gridTemplateColumns: '1fr',
+                },
+              })}
+            >
+              <Box sx={{ pl: 1 }}>
                 <LocationInput
                   id="home-origin"
-                  label="Origin"
-                  placeholder="e.g. Mumbai"
+                  label="From"
+                  placeholder="City"
                   value={origin}
                   onChange={setOrigin}
                   kind={mode === 'bus' ? 'city' : mode === 'train' ? 'station' : ''}
                 />
-              </div>
-              <div style={fieldStyle}>
-                <LocationInput
-                  id="home-destination"
-                  label="Destination"
-                  placeholder="e.g. Pune"
-                  value={destination}
-                  onChange={setDestination}
-                  kind={mode === 'bus' ? 'city' : mode === 'train' ? 'station' : ''}
+              </Box>
+              <SearchDivider />
+              <LocationInput
+                id="home-destination"
+                label="To"
+                placeholder="City"
+                value={destination}
+                onChange={setDestination}
+                kind={mode === 'bus' ? 'city' : mode === 'train' ? 'station' : ''}
+              />
+              <SearchDivider />
+              <Box>
+                <Typography
+                  component="label"
+                  htmlFor="home-date"
+                  variant="subtitle2"
+                  sx={{ display: 'block', mb: 0.5, color: 'text.secondary', textAlign: 'left' }}
+                >
+                  Date
+                </Typography>
+                <DatePicker
+                  value={date ? dayjs(date) : null}
+                  onChange={(next) => setDate(next && next.isValid() ? next.format('YYYY-MM-DD') : '')}
+                  slots={{ openPickerIcon: CalendarMonthOutlinedIcon }}
+                  slotProps={{
+                    textField: {
+                      id: 'home-date',
+                      variant: 'outlined',
+                      size: 'medium',
+                      fullWidth: true,
+                      hiddenLabel: true,
+                      sx: { minWidth: 0 },
+                    },
+                    openPickerIcon: { sx: { fontSize: 20, color: 'action.active' } },
+                    popper: { placement: 'top-start' },
+                  }}
                 />
-              </div>
-              <div style={fieldStyle}>
-                <label htmlFor="home-date">Date</label>
-                <input
-                  id="home-date"
-                  type="date"
-                  value={date}
-                  onChange={(event) => setDate(event.target.value)}
-                />
-              </div>
-              <div>
-                <span style={{ display: 'block', marginBottom: '0.25rem', fontWeight: 500, fontSize: '0.9rem' }}>
+              </Box>
+              <SearchDivider />
+              <Box>
+                <Typography
+                  component="label"
+                  htmlFor="home-mode"
+                  variant="subtitle2"
+                  sx={{ display: 'block', mb: 0.5, color: 'text.secondary', textAlign: 'left' }}
+                >
                   Mode
-                </span>
-                <div style={modeRowStyle}>
-                  {[
-                    ['', 'All'],
-                    ['bus', 'Bus'],
-                    ['train', 'Train'],
-                  ].map(([value, label]) => (
-                    <Button
-                      key={label}
-                      type="button"
-                      variant={mode === value ? 'primary' : 'secondary'}
-                      onClick={() => setMode(value)}
-                    >
-                      {label}
-                    </Button>
-                  ))}
-                </div>
-              </div>
-              <Button type="submit">Search Trips</Button>
-            </form>
+                </Typography>
+                <TextField
+                  id="home-mode"
+                  select
+                  value={mode}
+                  onChange={(event) => setMode(event.target.value)}
+                  variant="outlined"
+                  size="medium"
+                  fullWidth
+                  hiddenLabel
+                  slotProps={{
+                    select: {
+                      displayEmpty: true,
+                      MenuProps: {
+                        anchorOrigin: { vertical: 'top', horizontal: 'left' },
+                        transformOrigin: { vertical: 'bottom', horizontal: 'left' },
+                      },
+                    },
+                  }}
+                >
+                  <MenuItem value="">All</MenuItem>
+                  <MenuItem value="bus">Bus</MenuItem>
+                  <MenuItem value="train">Train</MenuItem>
+                </TextField>
+              </Box>
+              <Button
+                type="submit"
+                variant="contained"
+                color="secondary"
+                size="large"
+                disableElevation
+                startIcon={<SearchIcon sx={{ fontSize: 20 }} />}
+                sx={(theme) => ({
+                  height: 56,
+                  minWidth: 120,
+                  px: 4,
+                  alignSelf: 'center',
+                  borderRadius: '8px',
+                  [theme.breakpoints.down('md')]: { width: '100%' },
+                })}
+              >
+                Search
+              </Button>
+            </Box>
+          </Paper>
           </div>
 
+          <div className="home-below">
+          {profile?.role === 'passenger' && <PassengerDashboard />}
           <h2 style={{ fontSize: '1.25rem', marginBottom: '0.75rem' }}>Popular routes</h2>
           {error && <ErrorMessage message={error} onRetry={loadRoutes} />}
           <LoadingBlock active={loading} />
@@ -211,7 +317,8 @@ export default function HomePage() {
               <span style={{ color: 'var(--color-error)', fontWeight: '500' }}>Backend: unreachable</span>
             )}
           </p>
-        </PageContainer>
+          </div>
+        </div>
       </main>
     </>
   );
