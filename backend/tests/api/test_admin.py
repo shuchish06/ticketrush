@@ -7,11 +7,18 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.schemas.admin import (
+    AdminBooking,
+    AdminBookingPage,
+    AdminBookingStatusCounts,
     AdminRoute,
     AdminRoutePage,
     AdminTrip,
+    AdminTripPage,
+    AdminTripStatusCounts,
     DashboardStats,
     TripCancelResult,
+    UserPage,
+    UserStatusCounts,
 )
 from app.schemas.location import LocationOut
 from app.schemas.user import UserOut
@@ -156,6 +163,39 @@ def test_admin_can_create_and_cancel_a_trip(client):
     assert cancelled.json()["bookings_cancelled"] == 1
 
 
+def test_admin_list_trips_supports_departed_status(client):
+    trips = MagicMock()
+    trips.list_trips.return_value = AdminTripPage(
+        items=[],
+        total=0,
+        page=1,
+        limit=20,
+        status_counts=AdminTripStatusCounts(all=5, scheduled=3, departed=2, cancelled=0),
+    )
+    with _auth("admin"), patch("app.api.v1.admin._trip_service", return_value=trips):
+        headers = {"Authorization": "Bearer fake.jwt.token"}
+        res = client.get("/api/v1/admin/trips?status=departed", headers=headers)
+    assert res.status_code == 200
+    data = res.json()
+    assert data["status_counts"]["departed"] == 2
+    trips.list_trips.assert_called_once_with(1, 20, None, "departed", None, None)
+
+
+def test_admin_get_trip_endpoint(client):
+    trips = MagicMock()
+    trips.get_trip.return_value = TRIP
+    with _auth("admin"), patch("app.api.v1.admin._trip_service", return_value=trips):
+        headers = {"Authorization": "Bearer fake.jwt.token"}
+        res = client.get("/api/v1/admin/trips/trip-1", headers=headers)
+    assert res.status_code == 200
+    data = res.json()
+    assert data["id"] == "trip-1"
+    assert data["origin"] == "Delhi"
+    assert data["destination"] == "Agra"
+    assert data["arrival_time"] == "2026-07-01T16:00:00+00:00"
+    trips.get_trip.assert_called_once_with("trip-1")
+
+
 def test_admin_dashboard_and_role_change(client):
     bookings = MagicMock()
     bookings.stats.return_value = DashboardStats(
@@ -206,3 +246,48 @@ def test_disabled_admin_is_rejected(client):
         )
     assert response.status_code == 403
     assert response.json()["code"] == "USER_INACTIVE"
+
+
+def test_admin_can_list_bookings_with_status_counts(client):
+    bookings = MagicMock()
+    bookings.list_bookings.return_value = AdminBookingPage(
+        items=[],
+        total=13,
+        page=1,
+        limit=20,
+        status_counts=AdminBookingStatusCounts(all=13, upcoming=12, cancelled=1, past=0),
+    )
+    with _auth("admin"), patch("app.api.v1.admin._booking_service", return_value=bookings):
+        headers = {"Authorization": "Bearer fake.jwt.token"}
+        res = client.get("/api/v1/admin/bookings?q=test", headers=headers)
+    assert res.status_code == 200
+    body = res.json()
+    assert body["total"] == 13
+    assert body["status_counts"]["all"] == 13
+    assert body["status_counts"]["upcoming"] == 12
+    assert body["status_counts"]["cancelled"] == 1
+    bookings.list_bookings.assert_called_once_with(1, 20, None, None, None, "test")
+
+
+def test_admin_can_list_users_with_role_status_and_counts(client):
+    users = MagicMock()
+    users.list_users.return_value = UserPage(
+        items=[],
+        total=5,
+        page=1,
+        limit=20,
+        status_counts=UserStatusCounts(all=5, active=5, admins=2, disabled=0),
+    )
+    with _auth("admin"), patch("app.api.v1.admin._user_service", return_value=users):
+        headers = {"Authorization": "Bearer fake.jwt.token"}
+        res = client.get("/api/v1/admin/users?role=admin&status=active", headers=headers)
+    assert res.status_code == 200
+    body = res.json()
+    assert body["total"] == 5
+    assert body["status_counts"]["all"] == 5
+    assert body["status_counts"]["active"] == 5
+    assert body["status_counts"]["admins"] == 2
+    assert body["status_counts"]["disabled"] == 0
+    users.list_users.assert_called_once_with(None, "admin", "active", 1, 20)
+
+

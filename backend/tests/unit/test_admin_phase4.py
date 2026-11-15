@@ -103,6 +103,53 @@ def test_booking_search_matches_email():
     assert empty.total == 0
 
 
+def test_booking_search_matches_passenger_name_in_seats():
+    users = FakeUsers([
+        {"id": "user-1", "email": "user@example.com", "display_name": "Booker Account", "role": "passenger", "is_active": True}
+    ])
+    booking = _booking(
+        seats=[
+            {"seat_number": "1A", "passenger_name": "Rahul Sharma", "status": "booked"},
+            {"seat_number": "1B", "passenger_name": "Priya Singh", "status": "booked"},
+        ]
+    )
+    service = AdminBookingService(FakeBookings([booking]), FakeTrips(), users, now=lambda: NOW)
+    page = service.list_bookings(1, 20, None, None, None, "rahul")
+    assert page.total == 1
+    assert page.items[0].seats[0].passenger_name == "Rahul Sharma"
+
+
+def test_list_bookings_status_counts():
+    users = FakeUsers([
+        {"id": "u1", "email": "u1@test.com", "display_name": "U1", "role": "passenger", "is_active": True}
+    ])
+    bookings = [
+        # Upcoming booking
+        _booking(id="b1", departure_time="2026-07-01T10:00:00+00:00", status="confirmed"),
+        # Cancelled booking
+        _booking(id="b2", departure_time="2026-07-01T10:00:00+00:00", status="cancelled"),
+        # Past booking
+        _booking(id="b3", departure_time="2026-05-01T10:00:00+00:00", status="confirmed"),
+    ]
+    service = AdminBookingService(FakeBookings(bookings), FakeTrips(), users, now=lambda: NOW)
+
+    # 1. Fetch all
+    page = service.list_bookings(1, 20, None, None, None, None)
+    assert page.total == 3
+    assert page.status_counts.all == 3
+    assert page.status_counts.upcoming == 1
+    assert page.status_counts.cancelled == 1
+    assert page.status_counts.past == 1
+
+    # 2. Filter by upcoming: total is 1, but status_counts reflects all
+    upcoming_page = service.list_bookings(1, 20, "upcoming", None, None, None)
+    assert upcoming_page.total == 1
+    assert upcoming_page.items[0].id == "b1"
+    assert upcoming_page.status_counts.all == 3
+    assert upcoming_page.status_counts.upcoming == 1
+    assert upcoming_page.status_counts.cancelled == 1
+
+
 def test_admin_cancel_ignores_ownership():
     bookings = FakeBookings([_booking()])
     users = FakeUsers([
@@ -134,3 +181,38 @@ def test_admin_can_change_another_users_role_and_status():
     assert promoted.role == "admin"
     assert disabled.is_active is False
     assert users.roles == [("user-1", "admin")]
+
+
+def test_list_users_role_status_and_counts():
+    users = FakeUsers([
+        {"id": "u1", "email": "a@test.com", "display_name": "Alice", "role": "admin", "is_active": True},
+        {"id": "u2", "email": "b@test.com", "display_name": "Bob", "role": "admin", "is_active": True},
+        {"id": "u3", "email": "c@test.com", "display_name": "Charlie", "role": "passenger", "is_active": True},
+        {"id": "u4", "email": "d@test.com", "display_name": "David", "role": "passenger", "is_active": True},
+        {"id": "u5", "email": "e@test.com", "display_name": "Eve", "role": "passenger", "is_active": False},
+    ])
+    service = AdminUserService(users)
+
+    # 1. Fetch all
+    page = service.list_users(q=None, role=None, status=None, page=1, limit=20)
+    assert page.total == 5
+    assert page.status_counts.all == 5
+    assert page.status_counts.active == 4
+    assert page.status_counts.admins == 2
+    assert page.status_counts.disabled == 1
+
+    # 2. Filter by status="disabled"
+    disabled_page = service.list_users(q=None, role=None, status="disabled", page=1, limit=20)
+    assert disabled_page.total == 1
+    assert disabled_page.items[0].email == "e@test.com"
+    # Status counts still reflect global numbers
+    assert disabled_page.status_counts.all == 5
+    assert disabled_page.status_counts.active == 4
+    assert disabled_page.status_counts.admins == 2
+    assert disabled_page.status_counts.disabled == 1
+
+    # 3. Filter by role="admin"
+    admins_page = service.list_users(q=None, role="admin", status=None, page=1, limit=20)
+    assert admins_page.total == 2
+    assert {u.email for u in admins_page.items} == {"a@test.com", "b@test.com"}
+

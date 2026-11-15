@@ -105,11 +105,19 @@ class AdminTrip(BaseModel):
     seat_layout: dict
 
 
+class AdminTripStatusCounts(BaseModel):
+    all: int = 0
+    scheduled: int = 0
+    departed: int = 0
+    cancelled: int = 0
+
+
 class AdminTripPage(BaseModel):
     items: list[AdminTrip]
     total: int
     page: int
     limit: int
+    status_counts: AdminTripStatusCounts | None = None
 
 
 class TripCancelResult(BaseModel):
@@ -137,6 +145,7 @@ class TripPassenger(BaseModel):
     passenger_name: str
     seat_number: str
     status: str
+    paid: float = 0.0
 
 
 class TripPassengerPage(BaseModel):
@@ -175,11 +184,26 @@ class AdminBooking(BaseModel):
     seats: list[AdminBookingSeat]
 
 
+class AdminBookingStatusCounts(BaseModel):
+    all: int = 0
+    upcoming: int = 0
+    cancelled: int = 0
+    past: int = 0
+
+
 class AdminBookingPage(BaseModel):
     items: list[AdminBooking]
     total: int
     page: int
     limit: int
+    status_counts: AdminBookingStatusCounts | None = None
+
+
+class UserStatusCounts(BaseModel):
+    all: int = 0
+    active: int = 0
+    admins: int = 0
+    disabled: int = 0
 
 
 class UserPage(BaseModel):
@@ -187,6 +211,7 @@ class UserPage(BaseModel):
     total: int
     page: int
     limit: int
+    status_counts: UserStatusCounts | None = None
 
 
 class RoleUpdate(BaseModel):

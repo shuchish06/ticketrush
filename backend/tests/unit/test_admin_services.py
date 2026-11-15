@@ -301,7 +301,109 @@ def test_delete_trip_reports_removed_bookings():
     assert result.bookings_removed == 2
 
 
+def test_admin_get_trip_and_passengers_with_paid():
+    trip = {
+        "id": "trip-detail-1",
+        "route_id": "r-1",
+        "mode": "bus",
+        "vehicle_class": "seater",
+        "departure_time": "2026-07-01T10:00:00+00:00",
+        "arrival_time": "2026-07-01T16:00:00+00:00",
+        "price": 500,
+        "total_seats": 20,
+        "seats_booked": 2,
+        "status": "scheduled",
+        "routes": {"origin": "Delhi", "destination": "Lucknow", "distance_km": 550},
+    }
+    bookings = FakeBookings([
+        {
+            "id": "b-1",
+            "user_id": "u-1",
+            "status": "confirmed",
+            "total_price": 1000,
+            "seats": [
+                {"seat_number": "1A", "passenger_name": "Alice", "status": "booked"},
+                {"seat_number": "1B", "passenger_name": "Bob", "status": "booked"},
+            ],
+        }
+    ])
+    service = AdminTripService(FakeTrips([trip]), bookings, now=lambda: NOW)
+
+    # 1. get_trip returns full details
+    fetched = service.get_trip("trip-detail-1")
+    assert fetched.id == "trip-detail-1"
+    assert fetched.origin == "Delhi"
+    assert fetched.destination == "Lucknow"
+    assert fetched.vehicle_class == "seater"
+    assert fetched.status == "scheduled"
+    assert fetched.arrival_time == "2026-07-01T16:00:00+00:00"
+
+    # 2. passengers returns paid per seat
+    page = service.passengers("trip-detail-1", 1, 20)
+    assert page.total == 2
+    assert page.items[0].passenger_name == "Alice"
+    assert page.items[0].paid == 500.0
+    assert page.items[1].passenger_name == "Bob"
+    assert page.items[1].paid == 500.0
+
+
 def test_missing_route_on_update():
     service = AdminRouteService(FakeRoutes([]), FakeTrips([]))
     with pytest.raises(NotFoundError):
         service.update("missing", "Pune", None, None, None)
+
+
+def test_list_trips_dynamic_departed_status_and_counts():
+    raw_trips = [
+        # Past trip -> departed
+        {
+            "id": "trip-past",
+            "route_id": "r-1",
+            "mode": "bus",
+            "departure_time": "2026-05-01T10:00:00+00:00",
+            "status": "scheduled",
+            "routes": {"origin": "Delhi", "destination": "Jaipur", "distance_km": 280},
+        },
+        # Future trip -> scheduled
+        {
+            "id": "trip-future",
+            "route_id": "r-1",
+            "mode": "bus",
+            "departure_time": "2026-07-01T10:00:00+00:00",
+            "status": "scheduled",
+            "routes": {"origin": "Delhi", "destination": "Jaipur", "distance_km": 280},
+        },
+        # Cancelled past trip -> cancelled
+        {
+            "id": "trip-canc",
+            "route_id": "r-1",
+            "mode": "bus",
+            "departure_time": "2026-04-01T10:00:00+00:00",
+            "status": "cancelled",
+            "routes": {"origin": "Delhi", "destination": "Jaipur", "distance_km": 280},
+        },
+    ]
+    service = AdminTripService(FakeTrips(raw_trips), FakeBookings([]), now=lambda: NOW)
+
+    # 1. Fetch all: counts should reflect all statuses
+    page_all = service.list_trips(page=1, limit=10, mode=None, status=None, route_id=None, on_date=None)
+    assert page_all.total == 3
+    assert page_all.status_counts.all == 3
+    assert page_all.status_counts.departed == 1
+    assert page_all.status_counts.scheduled == 1
+    assert page_all.status_counts.cancelled == 1
+
+    # 2. Filter by departed
+    page_departed = service.list_trips(page=1, limit=10, mode=None, status="departed", route_id=None, on_date=None)
+    assert page_departed.total == 1
+    assert page_departed.items[0].id == "trip-past"
+    assert page_departed.items[0].status == "departed"
+    # status_counts still reflect the full scope
+    assert page_departed.status_counts.departed == 1
+    assert page_departed.status_counts.scheduled == 1
+
+    # 3. Filter by scheduled
+    page_scheduled = service.list_trips(page=1, limit=10, mode=None, status="scheduled", route_id=None, on_date=None)
+    assert page_scheduled.total == 1
+    assert page_scheduled.items[0].id == "trip-future"
+    assert page_scheduled.items[0].status == "scheduled"

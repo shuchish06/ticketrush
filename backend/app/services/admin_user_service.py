@@ -1,7 +1,7 @@
 """Admin user rules — no HTTP knowledge, no direct DB calls."""
 
 from app.exceptions.errors import ForbiddenError, NotFoundError
-from app.schemas.admin import UserPage
+from app.schemas.admin import UserPage, UserStatusCounts
 from app.schemas.user import UserOut
 
 
@@ -9,15 +9,55 @@ class AdminUserService:
     def __init__(self, user_repo):
         self.user_repo = user_repo
 
-    def list_users(self, q: str | None, page: int, limit: int):
+    def list_users(
+        self,
+        q: str | None = None,
+        role: str | None = None,
+        status: str | None = None,
+        page: int = 1,
+        limit: int = 20,
+    ) -> UserPage:
+        # Support positional calling list_users(q, page, limit)
+        if isinstance(role, int) and isinstance(status, int):
+            limit = status
+            page = role
+            role = None
+            status = None
+        elif isinstance(role, int):
+            page = role
+            role = None
+
         term = (q or "").strip().lower()
+        role_filter = (role or "").strip().lower()
+        status_filter = (status or "").strip().lower()
+
+        counts = {"all": 0, "active": 0, "admins": 0, "disabled": 0}
         rows = []
         for row in self.user_repo.list_all():
             if not row.get("id"):
                 continue
             if term and not _matches(row, term):
                 continue
-            rows.append(_to_out(row))
+
+            user = _to_out(row)
+
+            counts["all"] += 1
+            if user.is_active:
+                counts["active"] += 1
+            else:
+                counts["disabled"] += 1
+            if user.role.lower() == "admin":
+                counts["admins"] += 1
+
+            if role_filter and user.role.lower() != role_filter:
+                continue
+            if status_filter == "active" and not user.is_active:
+                continue
+            if status_filter == "disabled" and user.is_active:
+                continue
+
+            rows.append(user)
+
         rows.sort(key=lambda user: (user.email.lower(), user.uid))
         total = len(rows)
         start = (page - 1) * limit
@@ -26,6 +66,7 @@ class AdminUserService:
             total=total,
             page=page,
             limit=limit,
+            status_counts=UserStatusCounts(**counts),
         )
 
     def set_role(self, actor_id: str, user_id: str, role: str) -> UserOut:

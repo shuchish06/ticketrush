@@ -1,17 +1,72 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import Navbar from '../../components/layout/Navbar';
-import PageContainer from '../../components/layout/PageContainer';
-import Button from '../../components/common/Button';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
+import dayjs from 'dayjs';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import IconButton from '@mui/material/IconButton';
+import MenuItem from '@mui/material/MenuItem';
+import Paper from '@mui/material/Paper';
+import Skeleton from '@mui/material/Skeleton';
+import Stack from '@mui/material/Stack';
+import TextField from '@mui/material/TextField';
+import Typography from '@mui/material/Typography';
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import AddIcon from '@mui/icons-material/Add';
+import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined';
+
+import AdminLayout from '../../components/admin/AdminLayout';
 import ErrorMessage from '../../components/common/ErrorMessage';
-import LoadingBlock from '../../components/common/LoadingBlock';
 import { adminService } from '../../services/adminService';
 import { toIso } from '../../utils/format';
+import { formatRupee, modeLabel } from '../../utils/bookingUi';
+import { surfaceBorderRadius } from '../../theme/surfaceRadius';
 
-const PATTERNS = ['2+2', '2+3', '2+1', '1+1', 'sequence'];
-const SEATS_PER_ROW = { '2+2': 4, '2+3': 5, '2+1': 3, '1+1': 2 };
+const PATTERNS = ['1+1', '2+1', '2+2', '2+3', 'sequence'];
+const SEATS_PER_ROW = {
+  '1+1': 2,
+  '2+1': 3,
+  '2+2': 4,
+  '2+3': 5,
+};
+
+const BUS_CLASSES = ['Seater', 'Sleeper', 'Semi-Sleeper', 'AC Seater', 'AC Sleeper'];
+const TRAIN_CLASSES = ['SL', '3A', '2A', '1A', '2S', 'CC'];
 
 const emptyCoach = () => ({ coach: '', seats: '', vehicle_class: '' });
+
+// Select styling ensuring the arrow never exceeds the input boundary
+const selectFieldSx = {
+  '& .MuiSelect-select': {
+    paddingRight: '38px !important',
+    boxSizing: 'border-box',
+    display: 'flex',
+    alignItems: 'center',
+  },
+  '& .MuiSelect-icon': {
+    right: '10px !important',
+    position: 'absolute',
+    pointerEvents: 'none',
+  },
+  '& .MuiOutlinedInput-root': {
+    borderRadius: '8px',
+    backgroundColor: '#ffffff',
+  },
+};
+
+const inputFieldSx = {
+  '& .MuiOutlinedInput-root': {
+    borderRadius: '8px',
+    backgroundColor: '#ffffff',
+  },
+};
+
+const cardPaperSx = {
+  borderRadius: surfaceBorderRadius,
+  p: { xs: 2.5, sm: 3 },
+  backgroundColor: '#ffffff',
+  border: '1px solid #E0ECE7',
+  boxShadow: '0 2px 8px rgba(22, 59, 50, 0.04)',
+};
 
 export default function TripFormPage() {
   const navigate = useNavigate();
@@ -20,61 +75,154 @@ export default function TripFormPage() {
   const [error, setError] = useState('');
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
+
+  // Form State
+  const [routeId, setRouteId] = useState('');
+  const [mode, setMode] = useState('bus');
+  const [vehicleClass, setVehicleClass] = useState('Seater');
+  const [departureTime, setDepartureTime] = useState('');
+  const [arrivalTime, setArrivalTime] = useState('');
+  const [price, setPrice] = useState('');
+  const [totalSeats, setTotalSeats] = useState('40');
+
+  // Layout State
   const [layoutKind, setLayoutKind] = useState('pattern');
   const [pattern, setPattern] = useState('2+2');
-  const [rows, setRows] = useState('');
+  const [rows, setRows] = useState('10');
   const [coaches, setCoaches] = useState([emptyCoach()]);
 
   useEffect(() => {
     adminService
       .listRoutes({ page: 1, limit: 100 })
-      .then((page) => setRoutes((page.items || []).filter((route) => route.is_active)))
+      .then((page) => {
+        const activeRoutes = (page.items || []).filter((r) => r.is_active);
+        setRoutes(activeRoutes);
+      })
       .catch((err) => setError(err.message || 'Could not load routes.'))
       .finally(() => setLoading(false));
   }, []);
 
-  const expectedSeats = () => {
-    if (layoutKind === 'coaches') {
-      return coaches.reduce((sum, coach) => sum + (Number(coach.seats) || 0), 0);
+  // When a route is chosen, automatically set mode and suitable default class
+  const handleRouteChange = (nextRouteId) => {
+    setRouteId(nextRouteId);
+    const selected = routes.find((r) => r.id === nextRouteId);
+    if (selected?.mode) {
+      setMode(selected.mode);
+      if (selected.mode === 'train' && (vehicleClass === 'Seater' || !TRAIN_CLASSES.includes(vehicleClass))) {
+        setVehicleClass('SL');
+      } else if (selected.mode === 'bus' && (vehicleClass === 'SL' || !BUS_CLASSES.includes(vehicleClass))) {
+        setVehicleClass('Seater');
+      }
     }
-    if (pattern === 'sequence' || !rows) return null;
-    return Number(rows) * (SEATS_PER_ROW[pattern] || 0);
   };
 
+  const handleModeChange = (nextMode) => {
+    setMode(nextMode);
+    if (nextMode === 'train' && !TRAIN_CLASSES.includes(vehicleClass)) {
+      setVehicleClass('SL');
+    } else if (nextMode === 'bus' && !BUS_CLASSES.includes(vehicleClass)) {
+      setVehicleClass('Seater');
+    }
+  };
+
+  const handlePatternChange = (nextPattern) => {
+    setPattern(nextPattern);
+    const perRow = SEATS_PER_ROW[nextPattern];
+    if (perRow && rows) {
+      setTotalSeats(String(Number(rows) * perRow));
+    }
+  };
+
+  const handleRowsChange = (nextRows) => {
+    setRows(nextRows);
+    const perRow = SEATS_PER_ROW[pattern];
+    if (perRow && nextRows && Number(nextRows) > 0) {
+      setTotalSeats(String(Number(nextRows) * perRow));
+    }
+  };
+
+  const addCoach = () => {
+    setCoaches((prev) => [...prev, emptyCoach()]);
+  };
+
+  const removeCoach = (index) => {
+    setCoaches((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const updateCoach = (index, field, value) => {
+    setCoaches((prev) =>
+      prev.map((c, i) => (i === index ? { ...c, [field]: value } : c))
+    );
+  };
+
+  // Submit Handler
   const submit = async (event) => {
     event.preventDefault();
     setFormError('');
-    const form = new FormData(event.currentTarget);
-    const departure = toIso(form.get('departure_time'));
-    const arrival = toIso(form.get('arrival_time'));
-    if (!departure || !arrival) {
-      setFormError('Enter a departure and an arrival time.');
+
+    if (!routeId) {
+      setFormError('Please select a route.');
       return;
     }
-    const seatLayout = layoutKind === 'coaches'
-      ? {
-          coaches: coaches
-            .filter((coach) => coach.coach.trim() && Number(coach.seats) > 0)
-            .map((coach) => ({
-              coach: coach.coach.trim(),
-              seats: Number(coach.seats),
-              ...(coach.vehicle_class.trim() ? { vehicle_class: coach.vehicle_class.trim() } : {}),
-            })),
-        }
-      : {
-          pattern,
-          ...(rows ? { rows: Number(rows) } : {}),
-        };
+
+    const departureIso = toIso(departureTime);
+    const arrivalIso = toIso(arrivalTime);
+    if (!departureIso || !arrivalIso) {
+      setFormError('Enter both a departure and an arrival time.');
+      return;
+    }
+    if (new Date(arrivalIso) <= new Date(departureIso)) {
+      setFormError('Arrival time must be after departure time.');
+      return;
+    }
+
+    const seatLayout =
+      layoutKind === 'coaches'
+        ? {
+            coaches: coaches
+              .filter((coach) => coach.coach.trim() && Number(coach.seats) > 0)
+              .map((coach) => ({
+                coach: coach.coach.trim(),
+                seats: Number(coach.seats),
+                ...(coach.vehicle_class.trim() ? { vehicle_class: coach.vehicle_class.trim() } : {}),
+              })),
+          }
+        : {
+            pattern,
+            ...(rows ? { rows: Number(rows) } : {}),
+          };
+
+    if (layoutKind === 'pattern' && pattern !== 'sequence') {
+      const perRow = SEATS_PER_ROW[pattern] || 4;
+      const expected = Number(rows) * perRow;
+      if (expected !== Number(totalSeats)) {
+        setFormError(
+          `Seat layout does not match total seats: ${rows} rows × ${perRow} seats per row = ${expected} seats, but total seats is ${totalSeats}.`
+        );
+        return;
+      }
+    }
+
+    if (layoutKind === 'coaches') {
+      const sumSeats = coaches.reduce((acc, c) => acc + (Number(c.seats) || 0), 0);
+      if (sumSeats !== Number(totalSeats)) {
+        setFormError(
+          `Coach seats sum (${sumSeats}) does not match Total seats (${totalSeats}).`
+        );
+        return;
+      }
+    }
+
     setSaving(true);
     try {
       const created = await adminService.createTrip({
-        route_id: form.get('route_id'),
-        mode: form.get('mode'),
-        vehicle_class: String(form.get('vehicle_class') || '').trim(),
-        departure_time: departure,
-        arrival_time: arrival,
-        price: Number(form.get('price')),
-        total_seats: Number(form.get('total_seats')),
+        route_id: routeId,
+        mode,
+        vehicle_class: vehicleClass.trim(),
+        departure_time: departureIso,
+        arrival_time: arrivalIso,
+        price: Number(price),
+        total_seats: Number(totalSeats),
         seat_layout: seatLayout,
       });
       navigate(`/admin/trips/${created.id}`, { state: { trip: created } });
@@ -85,147 +233,668 @@ export default function TripFormPage() {
     }
   };
 
-  const hint = expectedSeats();
+  const selectedRoute = routes.find((r) => r.id === routeId);
+  const routeDisplay = selectedRoute ? `${selectedRoute.origin} → ${selectedRoute.destination}` : 'Not chosen';
+  const vehicleDisplay = `${modeLabel(mode)} · ${vehicleClass || 'Seater'}`;
+  const departsDisplay = departureTime && dayjs(departureTime).isValid()
+    ? dayjs(departureTime).format('D MMM YYYY, h:mm a')
+    : '—';
+  const arrivesDisplay = arrivalTime && dayjs(arrivalTime).isValid()
+    ? dayjs(arrivalTime).format('D MMM YYYY, h:mm a')
+    : '—';
+  const priceDisplay = price ? formatRupee(price) : '—';
+  const seatsDisplay = totalSeats || '—';
+
+  // Seat preview generator
+  const renderSeatPreview = () => {
+    if (layoutKind === 'coaches') {
+      const validCoaches = coaches.filter((c) => c.coach.trim() && Number(c.seats) > 0);
+      if (validCoaches.length === 0) {
+        return (
+          <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', py: 4 }}>
+            Add coach names and seats to preview layout.
+          </Typography>
+        );
+      }
+      return (
+        <Stack spacing={1.5}>
+          {validCoaches.map((c, idx) => (
+            <Box
+              key={idx}
+              sx={{
+                p: 1.5,
+                borderRadius: '8px',
+                border: '1px solid #D0E5DE',
+                backgroundColor: '#FAFDFB',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
+              <Typography fontWeight={700} color="#143D31" sx={{ fontSize: '0.85rem' }}>
+                Coach {c.coach}
+              </Typography>
+              <Typography variant="caption" color="#476C60" sx={{ fontSize: '0.8rem' }}>
+                {c.seats} seats · {c.vehicle_class || vehicleClass}
+              </Typography>
+            </Box>
+          ))}
+        </Stack>
+      );
+    }
+
+    // Pattern preview
+    const previewRows = Math.min(Number(rows) || 6, 6);
+    let leftCols = 2;
+    let rightCols = 2;
+    if (pattern === '1+1') {
+      leftCols = 1;
+      rightCols = 1;
+    } else if (pattern === '2+1') {
+      leftCols = 2;
+      rightCols = 1;
+    } else if (pattern === '2+3') {
+      leftCols = 2;
+      rightCols = 3;
+    } else if (pattern === 'sequence') {
+      leftCols = 2;
+      rightCols = 2;
+    }
+
+    let currentSeatNumber = 1;
+    const rowList = [];
+    for (let r = 0; r < previewRows; r++) {
+      const leftSeats = [];
+      for (let lc = 0; lc < leftCols; lc++) {
+        leftSeats.push(currentSeatNumber++);
+      }
+      const rightSeats = [];
+      for (let rc = 0; rc < rightCols; rc++) {
+        rightSeats.push(currentSeatNumber++);
+      }
+      rowList.push({ rowIdx: r, leftSeats, rightSeats });
+    }
+
+    return (
+      <Box
+        sx={{
+          border: '1.5px solid #D0E5DE',
+          borderRadius: '16px',
+          p: 2.5,
+          backgroundColor: '#FAFDFB',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: 1.2,
+        }}
+      >
+        {rowList.map((row) => (
+          <Box
+            key={row.rowIdx}
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: '100%',
+              gap: 2.2,
+            }}
+          >
+            {/* Left side seats */}
+            <Stack direction="row" spacing={1}>
+              {row.leftSeats.map((num) => (
+                <Box
+                  key={num}
+                  sx={{
+                    width: 34,
+                    height: 34,
+                    borderRadius: '8px',
+                    backgroundColor: '#DCEDE6',
+                    color: '#1A4D3E',
+                    fontWeight: 700,
+                    fontSize: '0.8rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    boxShadow: '0 1px 3px rgba(26, 77, 62, 0.08)',
+                  }}
+                >
+                  {num}
+                </Box>
+              ))}
+            </Stack>
+
+            {/* Aisle gap */}
+            <Box sx={{ width: 10 }} />
+
+            {/* Right side seats */}
+            <Stack direction="row" spacing={1}>
+              {row.rightSeats.map((num) => (
+                <Box
+                  key={num}
+                  sx={{
+                    width: 34,
+                    height: 34,
+                    borderRadius: '8px',
+                    backgroundColor: '#DCEDE6',
+                    color: '#1A4D3E',
+                    fontWeight: 700,
+                    fontSize: '0.8rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    boxShadow: '0 1px 3px rgba(26, 77, 62, 0.08)',
+                  }}
+                >
+                  {num}
+                </Box>
+              ))}
+            </Stack>
+          </Box>
+        ))}
+      </Box>
+    );
+  };
+
+  const availableClasses = mode === 'train' ? TRAIN_CLASSES : BUS_CLASSES;
 
   return (
-    <>
-      <Navbar />
-      <main style={{ flex: 1, paddingTop: '2rem', paddingBottom: '2rem' }}>
-        <PageContainer>
-          <Link to="/admin/trips" style={{ color: 'var(--color-muted)', fontSize: '0.9rem' }}>← Trips</Link>
-          <h1 style={{ fontSize: '1.5rem', margin: '0.75rem 0 1rem' }}>New trip</h1>
-          {error && <ErrorMessage message={error} />}
-          <LoadingBlock active={loading} />
-          {!loading && !error && (
-            <form onSubmit={submit} style={{ maxWidth: '640px', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-              {formError && <ErrorMessage message={formError} />}
-              <div>
-                <label htmlFor="create-route">Route</label>
-                <select id="create-route" name="route_id" required defaultValue="">
-                  <option value="" disabled>Choose a route</option>
-                  {routes.map((route) => (
-                    <option key={route.id} value={route.id}>
-                      {route.origin} → {route.destination} ({route.mode})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-                <div style={{ flex: '1 1 140px' }}>
-                  <label htmlFor="create-mode">Mode</label>
-                  <select id="create-mode" name="mode" defaultValue="bus">
-                    <option value="bus">Bus</option>
-                    <option value="train">Train</option>
-                  </select>
-                </div>
-                <div style={{ flex: '1 1 160px' }}>
-                  <label htmlFor="create-class">Vehicle class</label>
-                  <input id="create-class" name="vehicle_class" defaultValue="seater" maxLength={20} required />
-                </div>
-              </div>
-              <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-                <div style={{ flex: '1 1 200px' }}>
-                  <label htmlFor="create-departure">Departure</label>
-                  <input id="create-departure" name="departure_time" type="datetime-local" required />
-                </div>
-                <div style={{ flex: '1 1 200px' }}>
-                  <label htmlFor="create-arrival">Arrival</label>
-                  <input id="create-arrival" name="arrival_time" type="datetime-local" required />
-                </div>
-              </div>
-              <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-                <div style={{ flex: '1 1 140px' }}>
-                  <label htmlFor="create-price">Price</label>
-                  <input id="create-price" name="price" type="number" min="1" step="0.01" required />
-                </div>
-                <div style={{ flex: '1 1 140px' }}>
-                  <label htmlFor="create-seats">Total seats</label>
-                  <input id="create-seats" name="total_seats" type="number" min="1" max="2000" required />
-                </div>
-              </div>
-              <fieldset style={{ border: '1px solid var(--color-border)', borderRadius: '4px', padding: '0.75rem' }}>
-                <legend>Seat layout</legend>
-                <div style={{ display: 'flex', gap: '1rem', marginBottom: '0.75rem' }}>
-                  <label>
-                    <input type="radio" checked={layoutKind === 'pattern'} onChange={() => setLayoutKind('pattern')} /> Pattern
-                  </label>
-                  <label>
-                    <input type="radio" checked={layoutKind === 'coaches'} onChange={() => setLayoutKind('coaches')} /> Coaches
-                  </label>
-                </div>
-                {layoutKind === 'pattern' ? (
-                  <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-                    <div>
-                      <label htmlFor="layout-pattern">Pattern</label>
-                      <select id="layout-pattern" value={pattern} onChange={(event) => setPattern(event.target.value)}>
-                        {PATTERNS.map((item) => (
-                          <option key={item} value={item}>{item}</option>
-                        ))}
-                      </select>
-                    </div>
-                    {pattern !== 'sequence' && (
-                      <div>
-                        <label htmlFor="layout-rows">Rows</label>
-                        <input id="layout-rows" type="number" min="1" value={rows} onChange={(event) => setRows(event.target.value)} />
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                    {coaches.map((coach, index) => (
-                      <div key={index} style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                        <input
-                          aria-label={`Coach ${index + 1} code`}
-                          placeholder="S1"
-                          value={coach.coach}
-                          onChange={(event) => {
-                            const next = [...coaches];
-                            next[index] = { ...coach, coach: event.target.value };
-                            setCoaches(next);
-                          }}
-                        />
-                        <input
-                          aria-label={`Coach ${index + 1} seats`}
-                          type="number"
-                          min="1"
-                          placeholder="Seats"
-                          value={coach.seats}
-                          onChange={(event) => {
-                            const next = [...coaches];
-                            next[index] = { ...coach, seats: event.target.value };
-                            setCoaches(next);
-                          }}
-                        />
-                        <input
-                          aria-label={`Coach ${index + 1} class`}
-                          placeholder="Class"
-                          value={coach.vehicle_class}
-                          onChange={(event) => {
-                            const next = [...coaches];
-                            next[index] = { ...coach, vehicle_class: event.target.value };
-                            setCoaches(next);
-                          }}
-                        />
-                      </div>
+    <AdminLayout>
+      {/* HEADER SECTION */}
+      <Box sx={{ mb: 3 }}>
+        <Button
+          component={RouterLink}
+          to="/admin/trips"
+          startIcon={<ArrowBackIcon fontSize="small" />}
+          sx={{
+            color: '#476C60',
+            fontWeight: 600,
+            fontSize: '0.88rem',
+            textTransform: 'none',
+            p: 0,
+            mb: 1,
+            '&:hover': { backgroundColor: 'transparent', color: '#163B32' },
+          }}
+        >
+          Back to trips
+        </Button>
+        <Typography variant="h4" component="h1" fontWeight={700} color="#143D31" sx={{ mb: 0.5 }}>
+          New trip
+        </Typography>
+        <Typography variant="body1" color="text.secondary">
+          Pick a route, set the schedule and price, then choose how seats are laid out.
+        </Typography>
+      </Box>
+
+      {error && <ErrorMessage message={error} />}
+
+      {loading && (
+        <Skeleton variant="rounded" height={450} sx={{ borderRadius: surfaceBorderRadius }} />
+      )}
+
+      {!loading && (
+        <Box
+          component="form"
+          onSubmit={submit}
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: { xs: '1fr', lg: '1fr 340px' },
+            gap: 3,
+            alignItems: 'start',
+          }}
+        >
+          {/* LEFT COLUMN: 4 NUMBERED CARDS */}
+          <Stack spacing={3}>
+            {formError && <ErrorMessage message={formError} />}
+
+            {/* CARD 1: ROUTE AND VEHICLE */}
+            <Paper variant="outlined" sx={cardPaperSx}>
+              <Typography variant="h6" fontWeight={700} color="#143D31" sx={{ mb: 2 }}>
+                1. Route and vehicle
+              </Typography>
+              <Stack spacing={2.5}>
+                {/* Route Select */}
+                <Box>
+                  <Typography variant="body2" fontWeight={600} color="#143D31" sx={{ mb: 0.8 }}>
+                    Route *
+                  </Typography>
+                  <TextField
+                    select
+                    fullWidth
+                    size="small"
+                    value={routeId}
+                    onChange={(e) => handleRouteChange(e.target.value)}
+                    sx={selectFieldSx}
+                    SelectProps={{
+                      displayEmpty: true,
+                      renderValue: (val) => {
+                        if (!val) return <span style={{ color: '#888' }}>Choose a route</span>;
+                        const r = routes.find((item) => item.id === val);
+                        return r ? `${r.origin} → ${r.destination} (${r.mode})` : 'Choose a route';
+                      },
+                    }}
+                  >
+                    <MenuItem value="" disabled>
+                      <em>Choose a route</em>
+                    </MenuItem>
+                    {routes.map((route) => (
+                      <MenuItem key={route.id} value={route.id}>
+                        {route.origin} → {route.destination} ({route.mode})
+                      </MenuItem>
                     ))}
-                    <Button type="button" variant="secondary" onClick={() => setCoaches([...coaches, emptyCoach()])}>
-                      Add coach
-                    </Button>
-                  </div>
-                )}
-                {hint != null && (
-                  <p style={{ color: 'var(--color-muted)', marginTop: '0.75rem' }}>
-                    This layout produces {hint} seats. Total seats must match.
-                  </p>
-                )}
-              </fieldset>
-              <Button type="submit" disabled={saving || routes.length === 0}>
-                {saving ? 'Creating…' : 'Create trip'}
+                  </TextField>
+                </Box>
+
+                {/* Mode & Vehicle Class Sub-row */}
+                <Box
+                  sx={{
+                    display: 'grid',
+                    gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+                    gap: 2,
+                  }}
+                >
+                  {/* Mode Dropdown */}
+                  <Box>
+                    <Typography variant="body2" fontWeight={600} color="#143D31" sx={{ mb: 0.8 }}>
+                      Mode *
+                    </Typography>
+                    <TextField
+                      select
+                      fullWidth
+                      size="small"
+                      value={mode}
+                      onChange={(e) => handleModeChange(e.target.value)}
+                      sx={selectFieldSx}
+                    >
+                      <MenuItem value="bus">Bus</MenuItem>
+                      <MenuItem value="train">Train</MenuItem>
+                    </TextField>
+                  </Box>
+
+                  {/* Vehicle Class Dropdown */}
+                  <Box>
+                    <Typography variant="body2" fontWeight={600} color="#143D31" sx={{ mb: 0.8 }}>
+                      Vehicle class *
+                    </Typography>
+                    <TextField
+                      select
+                      fullWidth
+                      size="small"
+                      value={vehicleClass}
+                      onChange={(e) => setVehicleClass(e.target.value)}
+                      sx={selectFieldSx}
+                    >
+                      {availableClasses.map((cls) => (
+                        <MenuItem key={cls} value={cls}>
+                          {cls}
+                        </MenuItem>
+                      ))}
+                    </TextField>
+                  </Box>
+                </Box>
+              </Stack>
+            </Paper>
+
+            {/* CARD 2: SCHEDULE */}
+            <Paper variant="outlined" sx={cardPaperSx}>
+              <Typography variant="h6" fontWeight={700} color="#143D31" sx={{ mb: 2 }}>
+                2. Schedule
+              </Typography>
+              <Box
+                sx={{
+                  display: 'grid',
+                  gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+                  gap: 2,
+                }}
+              >
+                {/* Departure Datetime */}
+                <Box>
+                  <Typography variant="body2" fontWeight={600} color="#143D31" sx={{ mb: 0.8 }}>
+                    Departure *
+                  </Typography>
+                  <TextField
+                    type="datetime-local"
+                    fullWidth
+                    size="small"
+                    value={departureTime}
+                    onChange={(e) => setDepartureTime(e.target.value)}
+                    sx={inputFieldSx}
+                  />
+                </Box>
+
+                {/* Arrival Datetime */}
+                <Box>
+                  <Typography variant="body2" fontWeight={600} color="#143D31" sx={{ mb: 0.8 }}>
+                    Arrival *
+                  </Typography>
+                  <TextField
+                    type="datetime-local"
+                    fullWidth
+                    size="small"
+                    value={arrivalTime}
+                    onChange={(e) => setArrivalTime(e.target.value)}
+                    sx={inputFieldSx}
+                  />
+                  <Typography variant="caption" color="#68877E" sx={{ mt: 0.6, display: 'block', fontSize: '0.78rem' }}>
+                    Must be after departure
+                  </Typography>
+                </Box>
+              </Box>
+            </Paper>
+
+            {/* CARD 3: PRICE AND CAPACITY */}
+            <Paper variant="outlined" sx={cardPaperSx}>
+              <Typography variant="h6" fontWeight={700} color="#143D31" sx={{ mb: 2 }}>
+                3. Price and capacity
+              </Typography>
+              <Box
+                sx={{
+                  display: 'grid',
+                  gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+                  gap: 2,
+                }}
+              >
+                {/* Price */}
+                <Box>
+                  <Typography variant="body2" fontWeight={600} color="#143D31" sx={{ mb: 0.8 }}>
+                    Price per seat (₹) *
+                  </Typography>
+                  <TextField
+                    type="number"
+                    fullWidth
+                    size="small"
+                    placeholder="e.g. 299"
+                    value={price}
+                    onChange={(e) => setPrice(e.target.value)}
+                    inputProps={{ min: 1, step: '0.01' }}
+                    sx={inputFieldSx}
+                  />
+                </Box>
+
+                {/* Total Seats */}
+                <Box>
+                  <Typography variant="body2" fontWeight={600} color="#143D31" sx={{ mb: 0.8 }}>
+                    Total seats *
+                  </Typography>
+                  <TextField
+                    type="number"
+                    fullWidth
+                    size="small"
+                    placeholder="e.g. 40"
+                    value={totalSeats}
+                    onChange={(e) => setTotalSeats(e.target.value)}
+                    inputProps={{ min: 1, max: 2000 }}
+                    sx={inputFieldSx}
+                  />
+                </Box>
+              </Box>
+            </Paper>
+
+            {/* CARD 4: SEAT LAYOUT */}
+            <Paper variant="outlined" sx={cardPaperSx}>
+              <Typography variant="h6" fontWeight={700} color="#143D31" sx={{ mb: 2 }}>
+                4. Seat layout
+              </Typography>
+
+              {/* Segmented Toggle: Pattern vs Coaches */}
+              <Box sx={{ mb: 2.5 }}>
+                <Stack direction="row" spacing={0} sx={{ border: '1px solid #2B7A68', borderRadius: '8px', overflow: 'hidden', width: 'fit-content' }}>
+                  <Button
+                    type="button"
+                    size="small"
+                    onClick={() => setLayoutKind('pattern')}
+                    sx={{
+                      backgroundColor: layoutKind === 'pattern' ? '#2B7A68' : '#ffffff',
+                      color: layoutKind === 'pattern' ? '#ffffff' : '#2B7A68',
+                      fontWeight: 600,
+                      px: 2.5,
+                      py: 0.7,
+                      textTransform: 'none',
+                      borderRadius: 0,
+                      '&:hover': {
+                        backgroundColor: layoutKind === 'pattern' ? '#216354' : '#EDF6F3',
+                      },
+                    }}
+                  >
+                    Pattern
+                  </Button>
+                  <Button
+                    type="button"
+                    size="small"
+                    onClick={() => setLayoutKind('coaches')}
+                    sx={{
+                      backgroundColor: layoutKind === 'coaches' ? '#2B7A68' : '#ffffff',
+                      color: layoutKind === 'coaches' ? '#ffffff' : '#2B7A68',
+                      fontWeight: 600,
+                      px: 2.5,
+                      py: 0.7,
+                      textTransform: 'none',
+                      borderRadius: 0,
+                      '&:hover': {
+                        backgroundColor: layoutKind === 'coaches' ? '#216354' : '#EDF6F3',
+                      },
+                    }}
+                  >
+                    Coaches
+                  </Button>
+                </Stack>
+              </Box>
+
+              {layoutKind === 'pattern' ? (
+                <Box
+                  sx={{
+                    display: 'grid',
+                    gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+                    gap: 2,
+                  }}
+                >
+                  {/* Pattern Select */}
+                  <Box>
+                    <Typography variant="body2" fontWeight={600} color="#143D31" sx={{ mb: 0.8 }}>
+                      Pattern
+                    </Typography>
+                    <TextField
+                      select
+                      fullWidth
+                      size="small"
+                      value={pattern}
+                      onChange={(e) => handlePatternChange(e.target.value)}
+                      sx={selectFieldSx}
+                    >
+                      {PATTERNS.map((p) => (
+                        <MenuItem key={p} value={p}>
+                          {p}
+                        </MenuItem>
+                      ))}
+                    </TextField>
+                  </Box>
+
+                  {/* Rows Input */}
+                  <Box>
+                    <Typography variant="body2" fontWeight={600} color="#143D31" sx={{ mb: 0.8 }}>
+                      Rows
+                    </Typography>
+                    <TextField
+                      type="number"
+                      fullWidth
+                      size="small"
+                      placeholder="e.g. 10"
+                      value={rows}
+                      onChange={(e) => handleRowsChange(e.target.value)}
+                      inputProps={{ min: 1, max: 500 }}
+                      sx={inputFieldSx}
+                    />
+                    <Typography variant="caption" color="#68877E" sx={{ mt: 0.6, display: 'block', fontSize: '0.78rem' }}>
+                      Rows × seats per row should match total seats
+                    </Typography>
+                  </Box>
+                </Box>
+              ) : (
+                <Stack spacing={2}>
+                  {coaches.map((coach, index) => (
+                    <Box
+                      key={index}
+                      sx={{
+                        display: 'grid',
+                        gridTemplateColumns: { xs: '1fr 1fr', sm: '1fr 1fr 1fr auto' },
+                        gap: 1.5,
+                        alignItems: 'center',
+                      }}
+                    >
+                      <TextField
+                        size="small"
+                        placeholder="Coach (e.g. S1)"
+                        value={coach.coach}
+                        onChange={(e) => updateCoach(index, 'coach', e.target.value)}
+                        sx={inputFieldSx}
+                      />
+                      <TextField
+                        size="small"
+                        type="number"
+                        placeholder="Seats"
+                        value={coach.seats}
+                        onChange={(e) => updateCoach(index, 'seats', e.target.value)}
+                        inputProps={{ min: 1 }}
+                        sx={inputFieldSx}
+                      />
+                      <TextField
+                        size="small"
+                        placeholder="Class (e.g. SL)"
+                        value={coach.vehicle_class}
+                        onChange={(e) => updateCoach(index, 'vehicle_class', e.target.value)}
+                        sx={inputFieldSx}
+                      />
+                      <IconButton
+                        size="small"
+                        onClick={() => removeCoach(index)}
+                        disabled={coaches.length === 1}
+                        sx={{ color: '#D32F2F' }}
+                      >
+                        <DeleteOutlinedIcon fontSize="small" />
+                      </IconButton>
+                    </Box>
+                  ))}
+                  <Button
+                    type="button"
+                    variant="outlined"
+                    size="small"
+                    startIcon={<AddIcon />}
+                    onClick={addCoach}
+                    sx={{
+                      borderColor: '#D1E1DA',
+                      color: '#2B7A68',
+                      textTransform: 'none',
+                      fontWeight: 600,
+                      width: 'fit-content',
+                      borderRadius: '8px',
+                    }}
+                  >
+                    Add coach
+                  </Button>
+                </Stack>
+              )}
+            </Paper>
+
+            {/* ACTION BUTTONS (ALIGNED RIGHT) */}
+            <Stack direction="row" spacing={2} justifyContent="flex-end" sx={{ pt: 1, pb: 4 }}>
+              <Button
+                type="button"
+                variant="outlined"
+                onClick={() => navigate('/admin/trips')}
+                sx={{
+                  borderColor: '#D1E1DA',
+                  color: '#153C31',
+                  borderRadius: '8px',
+                  fontWeight: 600,
+                  textTransform: 'none',
+                  px: 3,
+                  py: 1,
+                  '&:hover': {
+                    backgroundColor: '#EDF6F3',
+                    borderColor: '#2B7A68',
+                  },
+                }}
+              >
+                Cancel
               </Button>
-            </form>
-          )}
-        </PageContainer>
-      </main>
-    </>
+              <Button
+                type="submit"
+                variant="contained"
+                disabled={saving}
+                sx={{
+                  backgroundColor: '#2B7A68',
+                  '&:hover': { backgroundColor: '#216354' },
+                  borderRadius: '8px',
+                  textTransform: 'none',
+                  fontWeight: 600,
+                  px: 3.5,
+                  py: 1,
+                }}
+              >
+                {saving ? 'Creating...' : 'Create trip'}
+              </Button>
+            </Stack>
+          </Stack>
+
+          {/* RIGHT COLUMN: STICKY SIDEBAR CARDS */}
+          <Stack spacing={3} sx={{ position: { lg: 'sticky' }, top: { lg: 24 } }}>
+            {/* CARD A: TRIP SUMMARY */}
+            <Paper variant="outlined" sx={cardPaperSx}>
+              <Typography variant="h6" fontWeight={700} color="#143D31" sx={{ mb: 2 }}>
+                Trip summary
+              </Typography>
+              <Stack spacing={1.6}>
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Typography variant="body2" color="#68877E">Route</Typography>
+                  <Typography variant="body2" fontWeight={600} color="#143D31" sx={{ textAlign: 'right' }}>
+                    {routeDisplay}
+                  </Typography>
+                </Box>
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Typography variant="body2" color="#68877E">Vehicle</Typography>
+                  <Typography variant="body2" fontWeight={600} color="#143D31" sx={{ textAlign: 'right' }}>
+                    {vehicleDisplay}
+                  </Typography>
+                </Box>
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Typography variant="body2" color="#68877E">Departs</Typography>
+                  <Typography variant="body2" fontWeight={600} color="#143D31" sx={{ textAlign: 'right' }}>
+                    {departsDisplay}
+                  </Typography>
+                </Box>
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Typography variant="body2" color="#68877E">Arrives</Typography>
+                  <Typography variant="body2" fontWeight={600} color="#143D31" sx={{ textAlign: 'right' }}>
+                    {arrivesDisplay}
+                  </Typography>
+                </Box>
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Typography variant="body2" color="#68877E">Price</Typography>
+                  <Typography variant="body2" fontWeight={600} color="#143D31" sx={{ textAlign: 'right' }}>
+                    {priceDisplay}
+                  </Typography>
+                </Box>
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Typography variant="body2" color="#68877E">Seats</Typography>
+                  <Typography variant="body2" fontWeight={600} color="#143D31" sx={{ textAlign: 'right' }}>
+                    {seatsDisplay}
+                  </Typography>
+                </Box>
+              </Stack>
+            </Paper>
+
+            {/* CARD B: SEAT PREVIEW */}
+            <Paper variant="outlined" sx={cardPaperSx}>
+              <Typography variant="h6" fontWeight={700} color="#143D31" sx={{ mb: 0.5 }}>
+                {layoutKind === 'coaches' ? 'Coach preview' : `Seat preview · ${pattern}`}
+              </Typography>
+              <Typography variant="body2" color="#68877E" sx={{ mb: 2, fontSize: '0.82rem' }}>
+                Updates as you change pattern and rows.
+              </Typography>
+              {renderSeatPreview()}
+            </Paper>
+          </Stack>
+        </Box>
+      )}
+    </AdminLayout>
   );
 }

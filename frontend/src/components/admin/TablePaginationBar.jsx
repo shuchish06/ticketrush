@@ -4,7 +4,7 @@ import Pagination from '@mui/material/Pagination';
 import Typography from '@mui/material/Typography';
 import { PAGE_SIZE } from '../common/Pagination';
 
-export default function TablePaginationBar({ page, total, limit = PAGE_SIZE, onPageChange }) {
+export default function TablePaginationBar({ page, total, limit = PAGE_SIZE, onPageChange, itemLabel = '' }) {
   const safeLimit = Math.max(1, Number(limit) || PAGE_SIZE);
   const safeTotal = Math.max(0, Number(total) || 0);
   if (safeTotal === 0) return null;
@@ -29,7 +29,7 @@ export default function TablePaginationBar({ page, total, limit = PAGE_SIZE, onP
       }}
     >
       <Typography variant="body2" color="text.secondary">
-        Showing {start}–{end} of {safeTotal}
+        Showing {start}–{end} of {safeTotal}{itemLabel ? ` ${itemLabel}` : ''}
       </Typography>
       <Pagination
         color="primary"

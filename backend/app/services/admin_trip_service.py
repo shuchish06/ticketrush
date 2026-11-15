@@ -7,6 +7,7 @@ from app.exceptions.errors import BadRequestError, ConflictError, NotFoundError
 from app.schemas.admin import (
     AdminTrip,
     AdminTripPage,
+    AdminTripStatusCounts,
     TripCancelResult,
     TripDeleteResult,
     TripPassenger,
@@ -79,18 +80,25 @@ class AdminTripService:
         route_id: str | None,
         on_date,
     ) -> AdminTripPage:
+        now_dt = self._now()
         rows = []
+        counts = {"all": 0, "scheduled": 0, "departed": 0, "cancelled": 0}
         for raw in self.trip_repo.get_all_with_routes():
-            trip = _map_joined(raw)
+            trip = _map_joined(raw, now_dt=now_dt)
             if trip is None:
                 continue
             if mode and trip.mode != mode:
                 continue
-            if status and trip.status != status:
-                continue
             if route_id and trip.route_id != route_id:
                 continue
             if on_date is not None and _departure_date(trip.departure_time) != on_date:
+                continue
+
+            counts["all"] += 1
+            if trip.status in counts:
+                counts[trip.status] += 1
+
+            if status and trip.status != status:
                 continue
             rows.append(trip)
         rows.sort(key=lambda trip: (trip.departure_time, trip.id))
@@ -101,6 +109,7 @@ class AdminTripService:
             total=total,
             page=page,
             limit=limit,
+            status_counts=AdminTripStatusCounts(**counts),
         )
 
     def update(self, trip_id: str, departure, arrival, price) -> AdminTrip:
@@ -183,13 +192,25 @@ class AdminTripService:
             revenue=round(revenue, 2),
         )
 
+    def get_trip(self, trip_id: str) -> AdminTrip:
+        raw = self.trip_repo.get_by_id_with_route(trip_id)
+        if raw is None:
+            raise NotFoundError("Trip not found.", code="TRIP_NOT_FOUND")
+        trip = _map_joined(raw, now_dt=self._now())
+        if trip is None:
+            raise NotFoundError("Trip not found.", code="TRIP_NOT_FOUND")
+        return trip
+
     def passengers(self, trip_id: str, page: int, limit: int) -> TripPassengerPage:
         trip = self.trip_repo.get_by_id_with_route(trip_id)
         if trip is None:
             raise NotFoundError("Trip not found.", code="TRIP_NOT_FOUND")
         people = []
         for booking in self.booking_repo.list_for_trip(trip_id):
-            for seat in booking.get("seats") or []:
+            total_price = float(booking.get("total_price") or 0)
+            seats = booking.get("seats") or []
+            seat_price = round(total_price / len(seats), 2) if seats else 0.0
+            for seat in seats:
                 people.append(
                     TripPassenger(
                         booking_id=str(booking["id"]),
@@ -197,6 +218,7 @@ class AdminTripService:
                         passenger_name=str(seat.get("passenger_name") or ""),
                         seat_number=str(seat.get("seat_number") or ""),
                         status=str(booking.get("status") or ""),
+                        paid=seat_price,
                     )
                 )
         people.sort(key=lambda person: (person.seat_number, person.booking_id))
@@ -210,11 +232,30 @@ class AdminTripService:
         )
 
 
-def _map_trip(row: dict) -> AdminTrip:
+def _compute_status(row: dict, now_dt: datetime) -> str:
+    raw = str(row.get("status") or "scheduled").lower()
+    if raw == "cancelled":
+        return "cancelled"
+    dep = row.get("departure_time")
+    if dep:
+        try:
+            if as_utc(dep) <= now_dt:
+                return "departed"
+        except Exception:
+            pass
+    return "scheduled"
+
+
+def _map_trip(row: dict, now_dt: datetime | None = None) -> AdminTrip:
     layout = row.get("seat_layout") or {}
     if not isinstance(layout, dict):
         layout = {}
     arrival = row.get("arrival_time")
+    status = (
+        _compute_status(row, now_dt)
+        if now_dt is not None
+        else str(row.get("status") or "scheduled")
+    )
     return AdminTrip(
         id=str(row["id"]),
         route_id=str(row.get("route_id") or ""),
@@ -228,12 +269,12 @@ def _map_trip(row: dict) -> AdminTrip:
         price=float(row.get("price") or 0),
         total_seats=int(row.get("total_seats") or 0),
         seats_booked=int(row.get("seats_booked") or 0),
-        status=str(row.get("status") or "scheduled"),
+        status=status,
         seat_layout=layout,
     )
 
 
-def _map_joined(raw: dict) -> AdminTrip | None:
+def _map_joined(raw: dict, now_dt: datetime | None = None) -> AdminTrip | None:
     if not raw or not raw.get("id"):
         return None
     route = raw.get("routes") or {}
@@ -245,7 +286,8 @@ def _map_joined(raw: dict) -> AdminTrip | None:
             "origin": route.get("origin"),
             "destination": route.get("destination"),
             "distance_km": route.get("distance_km"),
-        }
+        },
+        now_dt=now_dt,
     )
 
 

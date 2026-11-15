@@ -8,6 +8,7 @@ from app.schemas.admin import (
     AdminBooking,
     AdminBookingPage,
     AdminBookingSeat,
+    AdminBookingStatusCounts,
     DashboardStats,
 )
 
@@ -63,16 +64,23 @@ class AdminBookingService:
         }
         term = (user or "").strip().lower()
         matched = []
+        counts = {"all": 0, "upcoming": 0, "cancelled": 0, "past": 0}
         for row in self.booking_repo.list_all():
             account = accounts.get(row.get("user_id") or "")
             booking = _to_booking(row, account, self._now())
-            if status and booking.status != status and booking.state != status:
-                continue
             if trip_id and booking.trip_id != trip_id:
                 continue
             if on_date is not None and _day(booking.departure_time) != on_date:
                 continue
             if term and not _user_matches(booking, term):
+                continue
+
+            counts["all"] += 1
+            st = booking.state if booking.state in counts else ("cancelled" if booking.status == "cancelled" else "upcoming")
+            if st in counts:
+                counts[st] += 1
+
+            if status and booking.status != status and booking.state != status:
                 continue
             matched.append(booking)
         matched.sort(key=lambda booking: (booking.departure_time, booking.id))
@@ -83,6 +91,7 @@ class AdminBookingService:
             total=total,
             page=page,
             limit=limit,
+            status_counts=AdminBookingStatusCounts(**counts),
         )
 
     def cancel(self, booking_id: str) -> AdminBooking:
@@ -144,6 +153,7 @@ def _user_matches(booking: AdminBooking, term: str) -> bool:
         term in booking.user_id.lower()
         or term in booking.email.lower()
         or term in booking.display_name.lower()
+        or any(term in (s.passenger_name or "").lower() for s in booking.seats)
     )
 
 

@@ -46,6 +46,10 @@ export const adminService = {
     return apiClient.get(`/admin/trips${query(filters)}`, true);
   },
 
+  getTrip(tripId) {
+    return apiClient.get(`/admin/trips/${tripId}`, true);
+  },
+
   createTrip(body) {
     return apiClient.post('/admin/trips', body, true);
   },
@@ -82,8 +86,8 @@ export const adminService = {
     return apiClient.post(`/admin/bookings/${bookingId}/cancel`, {}, true);
   },
 
-  listUsers({ q, page = 1, limit = 20 } = {}) {
-    return apiClient.get(`/admin/users${query({ q, page, limit })}`, true);
+  listUsers({ q, role, status, page = 1, limit = 20 } = {}) {
+    return apiClient.get(`/admin/users${query({ q, role, status, page, limit })}`, true);
   },
 
   setUserRole(userId, role) {

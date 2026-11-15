@@ -178,7 +178,7 @@ async def add_trip(
 @router.get("/trips", response_model=AdminTripPage)
 async def list_trips(
     mode: Optional[Literal["bus", "train"]] = None,
-    status_filter: Optional[Literal["scheduled", "cancelled"]] = Query(None, alias="status"),
+    status_filter: Optional[Literal["scheduled", "cancelled", "departed"]] = Query(None, alias="status"),
     route_id: Optional[str] = None,
     on: Optional[date] = Query(None, alias="date"),
     page: int = Query(1, ge=1),
@@ -223,6 +223,15 @@ async def cancel_trip(
     return _trip_service().cancel(trip_id)
 
 
+@router.get("/trips/{trip_id}", response_model=AdminTrip)
+async def get_trip(
+    trip_id: str,
+    _admin: dict = Depends(require_admin),
+) -> AdminTrip:
+    """Return complete trip details for admin including arrival_time, vehicle_class, and status."""
+    return _trip_service().get_trip(trip_id)
+
+
 @router.get("/trips/{trip_id}/summary", response_model=TripSummary)
 async def trip_summary(
     trip_id: str,
@@ -259,12 +268,14 @@ async def list_bookings(
     trip_id: Optional[str] = None,
     on: Optional[date] = Query(None, alias="date"),
     user: Optional[str] = Query(None, max_length=80),
+    q: Optional[str] = Query(None, max_length=80),
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
     _admin: dict = Depends(require_admin),
 ) -> AdminBookingPage:
-    """Every booking. `date` is the trip departure date. `user` matches id, email, or name."""
-    return _booking_service().list_bookings(page, limit, status_filter, trip_id, on, user)
+    """Every booking. `date` is the trip departure date. `user` or `q` matches id, email, name, or passenger."""
+    search_term = user or q
+    return _booking_service().list_bookings(page, limit, status_filter, trip_id, on, search_term)
 
 
 @router.post("/bookings/{booking_id}/cancel", response_model=AdminBooking)
@@ -279,12 +290,14 @@ async def cancel_booking(
 @router.get("/users", response_model=UserPage)
 async def list_users(
     q: Optional[str] = Query(None, max_length=80),
+    role: Optional[str] = Query(None, max_length=20),
+    status: Optional[str] = Query(None, max_length=20),
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
     _admin: dict = Depends(require_admin),
 ) -> UserPage:
-    """Search profiles by id, email, or display name. Inactive users are included."""
-    return _user_service().list_users(q, page, limit)
+    """Search profiles by id, email, or display name with optional role and status filters."""
+    return _user_service().list_users(q, role, status, page, limit)
 
 
 @router.post("/users/{user_id}/role", response_model=UserOut)
