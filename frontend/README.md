@@ -17,7 +17,7 @@ Copy `.env.example` to `.env` and  fill in the Supabase URL and anon key. Do not
 | Profile | `/profile` | `GET /me`, `PATCH /me` |
 | My Bookings | `/bookings` | `GET /bookings/me` |
 | Ticket | `/bookings/:id` | `GET /bookings/{id}`, `DELETE /bookings/{id}` |
-| Trip detail seats | `/trips/:id` | `GET /trips/{id}/seats` every 4 seconds, `POST /bookings` |
+| Trip detail seats  | `/trips/:id` | `GET /trips/{id}/seats` every 4 seconds, `POST /bookings` |
 | Home, signed-in passenger | `/` | `GET /me/dashboard` |
 | Admin routes | `/admin/routes` | `GET/POST/PATCH/DELETE /admin/routes`, `POST /admin/locations` |
 | Admin trips | `/admin/trips` | `GET /admin/trips` |
