@@ -6,12 +6,38 @@ import EventIcon from '@mui/icons-material/Event';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
+import { alpha } from '@mui/material/styles';
 import Divider from '@mui/material/Divider';
 import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
 import ErrorMessage from '../common/ErrorMessage';
 import LoadingBlock from '../common/LoadingBlock';
 import { userService } from '../../services/userService';
+
+function outlinedChipHover(color) {
+  return (theme) => {
+    const outline =
+      color === 'default' || !color
+        ? theme.palette.text.secondary
+        : theme.palette[color].main;
+    const textOnFill =
+      color === 'default' || !color
+        ? theme.palette.background.paper
+        : theme.palette[color].contrastText ?? theme.palette.background.paper;
+    return {
+      transition: 'background-color 150ms, color 150ms, border-color 150ms',
+      '&.MuiChip-clickable:hover': {
+        backgroundColor: outline,
+        color: textOnFill,
+        borderColor: outline,
+      },
+      '&.MuiChip-clickable:active': {
+        backgroundColor: alpha(outline, 0.85),
+        borderColor: alpha(outline, 0.85),
+      },
+    };
+  };
+}
 
 function formatTripWhen(value) {
   if (!value) return '—';
@@ -89,9 +115,35 @@ export default function PassengerDashboard() {
           )}
           <Divider sx={{ my: 2 }} />
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-            <Chip size="small" variant="outlined" color="success" label={`Upcoming ${data.upcoming_count}`} />
-            <Chip size="small" variant="outlined" label={`Past ${data.past_count}`} />
-            <Chip size="small" variant="outlined" color="error" label={`Cancelled ${data.cancelled_count}`} />
+            <Chip
+              component={RouterLink}
+              to="/bookings?status=upcoming"
+              clickable
+              size="small"
+              variant="outlined"
+              color="success"
+              label={`Upcoming ${data.upcoming_count}`}
+              sx={outlinedChipHover('success')}
+            />
+            <Chip
+              component={RouterLink}
+              to="/bookings?status=past"
+              clickable
+              size="small"
+              variant="outlined"
+              label={`Past ${data.past_count}`}
+              sx={outlinedChipHover('default')}
+            />
+            <Chip
+              component={RouterLink}
+              to="/bookings?status=cancelled"
+              clickable
+              size="small"
+              variant="outlined"
+              color="error"
+              label={`Cancelled ${data.cancelled_count}`}
+              sx={outlinedChipHover('error')}
+            />
           </Box>
         </>
       )}

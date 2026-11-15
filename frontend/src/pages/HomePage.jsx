@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 import dayjs from 'dayjs';
 import DirectionsBusIcon from '@mui/icons-material/DirectionsBus';
 import TrainIcon from '@mui/icons-material/Train';
@@ -13,6 +14,7 @@ import CardActionArea from '@mui/material/CardActionArea';
 import Chip from '@mui/material/Chip';
 import Container from '@mui/material/Container';
 import Divider from '@mui/material/Divider';
+import Link from '@mui/material/Link';
 import MenuItem from '@mui/material/MenuItem';
 import Paper from '@mui/material/Paper';
 import TextField from '@mui/material/TextField';
@@ -39,6 +41,14 @@ import { routeService } from '../services/routeService';
 import { tripService } from '../services/tripService';
 import { healthService } from '../services/healthService';
 import { useAuth } from '../hooks/useAuth';
+import {
+  homePageCache,
+  persistHomePage,
+  restoreHomeScroll,
+  shouldRestoreHomeScroll,
+  snapHomeSearchTarget,
+  updateHomeScroll,
+} from '../utils/homePageCache';
 import '../styles/home.css';
 
 function SearchDivider({ className, sx }) {
@@ -61,20 +71,20 @@ function SearchDivider({ className, sx }) {
 }
 
 export default function HomePage() {
-  const [origin, setOrigin] = useState('');
-  const [destination, setDestination] = useState('');
-  const [date, setDate] = useState('');
-  const [mode, setMode] = useState('');
-  const [minPrice, setMinPrice] = useState('');
-  const [maxPrice, setMaxPrice] = useState('');
-  const [sort, setSort] = useState('');
-  const [searched, setSearched] = useState(false);
-  const [trips, setTrips] = useState([]);
-  const [tripTotal, setTripTotal] = useState(0);
-  const [tripPage, setTripPage] = useState(1);
-  const [tripLimit, setTripLimit] = useState(PAGE_SIZE);
+  const [origin, setOrigin] = useState(homePageCache.origin);
+  const [destination, setDestination] = useState(homePageCache.destination);
+  const [date, setDate] = useState(homePageCache.date);
+  const [mode, setMode] = useState(homePageCache.mode);
+  const [minPrice, setMinPrice] = useState(homePageCache.minPrice);
+  const [maxPrice, setMaxPrice] = useState(homePageCache.maxPrice);
+  const [sort, setSort] = useState(homePageCache.sort);
+  const [searched, setSearched] = useState(homePageCache.searched);
+  const [trips, setTrips] = useState(homePageCache.trips);
+  const [tripTotal, setTripTotal] = useState(homePageCache.tripTotal);
+  const [tripPage, setTripPage] = useState(homePageCache.tripPage);
+  const [tripLimit, setTripLimit] = useState(homePageCache.tripLimit);
   const [tripLoading, setTripLoading] = useState(false);
-  const [tripError, setTripError] = useState('');
+  const [tripError, setTripError] = useState(homePageCache.tripError);
   const [routes, setRoutes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -83,13 +93,35 @@ export default function HomePage() {
   const pageRef = useRef(null);
   const searchSlotRef = useRef(null);
   const heroScrollRef = useRef(null);
+  const pendingScrollRestore = useRef(shouldRestoreHomeScroll() ? homePageCache.scrollTop : 0);
+  const viewRef = useRef(homePageCache);
+
+  viewRef.current = {
+    origin,
+    destination,
+    date,
+    mode,
+    minPrice,
+    maxPrice,
+    sort,
+    searched,
+    trips,
+    tripTotal,
+    tripPage,
+    tripLimit,
+    tripError,
+  };
+
+  useEffect(() => () => {
+    persistHomePage(viewRef.current, pageRef.current?.scrollTop);
+  }, []);
 
   useLayoutEffect(() => {
     const scroller = pageRef.current;
     const slot = searchSlotRef.current;
     if (!scroller || !slot) return undefined;
 
-    const snapTarget = () => slot.offsetTop - scroller.offsetTop - 24;
+    const snapTarget = () => snapHomeSearchTarget(scroller, slot);
     const desktopQuery = window.matchMedia('(min-width: 900px)');
     const gridOf = () => slot.querySelector('.home-search-grid');
     const formOf = () => slot.querySelector('.home-search');
@@ -119,9 +151,20 @@ export default function HomePage() {
     let extraHeight = measureExtra();
     let progress = 0;
     let velocity = 0;
-    let lastTop = scroller.scrollTop;
     let lastTime = performance.now();
     let frame = 0;
+    let lastTop = scroller.scrollTop;
+    let restoring = false;
+
+    if (pendingScrollRestore.current > 2) {
+      const saved = pendingScrollRestore.current;
+      pendingScrollRestore.current = 0;
+      restoring = true;
+      restoreHomeScroll(scroller, slot, saved);
+      requestAnimationFrame(() => {
+        restoring = false;
+      });
+    }
 
     const apply = (value) => {
       const node = gridOf();
@@ -173,6 +216,8 @@ export default function HomePage() {
     apply(desktopQuery.matches ? progress : (searched ? 1 : 0));
 
     const onScroll = () => {
+      if (restoring) return;
+      updateHomeScroll(scroller.scrollTop);
       const target = snapTarget();
       if (target == null) return;
       if (scroller.scrollTop < target - 2) scroller.style.scrollSnapType = 'y mandatory';
@@ -180,6 +225,7 @@ export default function HomePage() {
     };
 
     const onScrollEnd = () => {
+      if (restoring) return;
       const target = snapTarget();
       if (target == null) return;
       if (scroller.scrollTop >= target - 2) scroller.style.scrollSnapType = 'none';
@@ -268,9 +314,13 @@ export default function HomePage() {
     const scroller = pageRef.current;
     const slot = searchSlotRef.current;
     if (!scroller || !slot) return;
-    const target = slot.offsetTop - scroller.offsetTop - 24;
+    const target = snapHomeSearchTarget(scroller, slot);
     if (target <= 0 || scroller.scrollTop >= target - 2) return;
+    scroller.style.scrollSnapType = 'none';
     scroller.scrollTo({ top: target, behavior: 'smooth' });
+    const mark = () => updateHomeScroll(scroller.scrollTop);
+    scroller.addEventListener('scrollend', mark, { once: true });
+    window.setTimeout(mark, 450);
   };
 
   const handleSearch = (event) => {
@@ -300,6 +350,12 @@ export default function HomePage() {
     setTripPage(1);
     setTripError('');
     setTripLoading(false);
+    homePageCache.scrollTop = 0;
+    pendingScrollRestore.current = 0;
+    if (pageRef.current) {
+      pageRef.current.style.scrollSnapType = 'y mandatory';
+      pageRef.current.scrollTop = 0;
+    }
   };
 
   const heroMode = mode === 'bus' || mode === 'train' ? mode : 'all';
@@ -849,8 +905,22 @@ export default function HomePage() {
           </div>
           {profile?.role === 'passenger' && (
             <aside className="home-trips-rail">
-              <Typography variant="h5" component="h2" fontWeight={700} color="text.primary" sx={{ mb: 2 }}>
-                Your trips
+              <Typography variant="h5" component="h2" fontWeight={700} sx={{ mb: 2 }}>
+                <Link
+                  component={RouterLink}
+                  to="/bookings"
+                  underline="hover"
+                  color="text.primary"
+                  sx={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 0.5,
+                    '&:hover': { color: 'primary.main' },
+                  }}
+                >
+                  Your trips
+                  <ChevronRightIcon fontSize="small" />
+                </Link>
               </Typography>
               <PassengerDashboard />
             </aside>

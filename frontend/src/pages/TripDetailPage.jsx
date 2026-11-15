@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import Navbar from '../components/layout/Navbar';
 import PageContainer from '../components/layout/PageContainer';
 import ErrorMessage from '../components/common/ErrorMessage';
@@ -36,6 +36,8 @@ function DetailField({ label, value }) {
 
 export default function TripDetailPage() {
   const { id } = useParams();
+  const navigate = useNavigate();
+  const location = useLocation();
   const [trip, setTrip] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -67,9 +69,21 @@ export default function TripDetailPage() {
       <main style={{ flex: 1, paddingTop: '2rem', paddingBottom: '2rem' }}>
         <PageContainer>
           <div style={{ marginBottom: '1rem' }}>
-            <Link to="/trips" style={{ fontSize: '0.9rem', color: 'var(--color-muted)' }}>
-              ← Back to Trips
-            </Link>
+            <button
+              type="button"
+              onClick={() => (location.key !== 'default' ? navigate(-1) : navigate('/'))}
+              style={{
+                border: 'none',
+                background: 'none',
+                padding: 0,
+                font: 'inherit',
+                fontSize: '0.9rem',
+                color: 'var(--color-muted)',
+                cursor: 'pointer',
+              }}
+            >
+              ← Back
+            </button>
           </div>
           {error && <ErrorMessage message={error} onRetry={fetchTrip} />}
           <LoadingBlock active={loading} />
