@@ -585,3 +585,249 @@
   }
 
 }
+
+/* ============================================================
+   Payment Modal Styles
+   ============================================================ */
+.payment-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.payment-modal__backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(18, 42, 36, 0.45);
+  backdrop-filter: blur(2px);
+}
+
+.payment-modal__card {
+  position: relative;
+  z-index: 1;
+  width: min(440px, 100%);
+  border-radius: 20px;
+  overflow: hidden;
+  background: #ffffff;
+  box-shadow: 0 20px 48px rgba(18, 42, 36, 0.2);
+}
+
+.payment-modal__header {
+  background: #E2EFE9;
+  padding: 1.25rem 1.4rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.payment-modal__header-left {
+  flex: 1;
+  min-width: 0;
+}
+
+.payment-modal__title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #143D31;
+}
+
+.payment-modal__subtitle {
+  margin: 0.25rem 0 0;
+  font-size: 0.85rem;
+  color: #446C5F;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.payment-modal__header-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.15rem;
+  margin-left: 0.75rem;
+}
+
+.payment-modal__close {
+  background: none;
+  border: none;
+  font-size: 1.5rem;
+  line-height: 1;
+  color: #446C5F;
+  cursor: pointer;
+  padding: 0;
+  margin-bottom: 0.2rem;
+  transition: color 0.15s ease;
+}
+
+.payment-modal__close:hover:not(:disabled) {
+  color: #143D31;
+}
+
+.payment-modal__close:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.payment-modal__amount-box {
+  text-align: right;
+}
+
+.payment-modal__amount-label {
+  display: block;
+  font-size: 0.72rem;
+  color: #446C5F;
+}
+
+.payment-modal__amount-value {
+  display: block;
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: #143D31;
+  line-height: 1.15;
+}
+
+.payment-modal__body {
+  padding: 1.5rem 1.4rem 1.75rem;
+  background: #ffffff;
+}
+
+.payment-modal__tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 0.5rem;
+  margin-bottom: 1.25rem;
+}
+
+.payment-modal__tab {
+  padding: 0.65rem 0.5rem;
+  border-radius: 10px;
+  border: 1.5px solid #D6E4DE;
+  background: #ffffff;
+  color: #3F6357;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  text-align: center;
+}
+
+.payment-modal__tab:hover {
+  background: #F4FAF7;
+  border-color: #B9D5CA;
+}
+
+.payment-modal__tab.is-active {
+  border-color: #367C65;
+  background: #EDF6F2;
+  color: #143D31;
+}
+
+.payment-modal__fields {
+  margin-bottom: 1.25rem;
+}
+
+.payment-modal__field label {
+  display: block;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #3F6357;
+  margin-bottom: 0.4rem;
+}
+
+.payment-modal__field input,
+.payment-modal__field select {
+  width: 100%;
+  padding: 0.75rem 0.9rem;
+  border: 1.5px solid #CBDCD4;
+  border-radius: 10px;
+  font-size: 0.95rem;
+  color: #143D31;
+  background: #ffffff;
+  outline: none;
+  box-sizing: border-box;
+  font-family: inherit;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.payment-modal__field input:focus,
+.payment-modal__field select:focus {
+  border-color: #367C65;
+  box-shadow: 0 0 0 3px rgba(54, 124, 101, 0.15);
+}
+
+.payment-modal__card-row {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.payment-modal__field-half {
+  flex: 1;
+}
+
+.payment-modal__submit {
+  width: 100%;
+  padding: 0.9rem 1rem;
+  border: none;
+  border-radius: 14px;
+  background: #EB8D3D;
+  color: #ffffff;
+  font-size: 1.05rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, opacity 0.15s ease;
+  box-shadow: 0 4px 14px rgba(235, 141, 61, 0.35);
+  font-family: inherit;
+}
+
+.payment-modal__submit:hover:not(:disabled) {
+  background: #DF7F2D;
+}
+
+.payment-modal__submit:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+/* Success State */
+.payment-modal__success {
+  text-align: center;
+  padding: 2.25rem 1rem 1.25rem;
+}
+
+.payment-modal__success-icon {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  background: #3F967D;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto 1.25rem;
+}
+
+.payment-modal__success-icon svg {
+  width: 34px;
+  height: 34px;
+}
+
+.payment-modal__success-title {
+  margin: 0 0 0.5rem;
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: #143D31;
+}
+
+.payment-modal__success-subtitle {
+  margin: 0;
+  font-size: 0.92rem;
+  color: #4C7367;
+  line-height: 1.45;
+}

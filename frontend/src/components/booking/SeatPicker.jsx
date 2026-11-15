@@ -7,6 +7,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { useLiveSeats } from '../../hooks/useLiveSeats';
 import { bookingService } from '../../services/bookingService';
 import LoginPrompt from './LoginPrompt';
+import PaymentModal from './PaymentModal';
 
 const MAX_SEATS = 6;
 const SEAT_ROWS = [1, 2, 4, 5];
@@ -50,6 +51,7 @@ export default function SeatPicker({ trip }) {
   const [bookError, setBookError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
+  const [paymentOpen, setPaymentOpen] = useState(false);
 
   useEffect(() => {
     setSelected((current) =>
@@ -77,13 +79,17 @@ export default function SeatPicker({ trip }) {
     });
   };
 
-  const book = async () => {
+  const handleContinue = () => {
+    if (selected.length === 0) return;
     if (!user) {
       setLoginOpen(true);
       return;
     }
-    setSubmitting(true);
     setBookError('');
+    setPaymentOpen(true);
+  };
+
+  const handleConfirmPayment = async () => {
     try {
       const created = await bookingService.create(
         trip.id,
@@ -92,19 +98,13 @@ export default function SeatPicker({ trip }) {
           passenger_name: `Seat ${number}`,
         }))
       );
-      navigate(`/bookings/${created.id}`);
+      return created;
     } catch (err) {
       if (err.code === 'SEAT_ALREADY_BOOKED' || err.status === 409) {
-        setBookError('That seat was just taken. Choose another free seat.');
         setSelected([]);
         refresh().catch(() => {});
-      } else if (err.status === 403) {
-        setBookError(err.message || "You don't have access.");
-      } else {
-        setBookError(err.message || 'Could not book these seats.');
       }
-    } finally {
-      setSubmitting(false);
+      throw err;
     }
   };
 
@@ -212,13 +212,21 @@ export default function SeatPicker({ trip }) {
         <button
           type="button"
           className="trip-book-button"
-          onClick={book}
-          disabled={submitting || selected.length === 0}
+          onClick={handleContinue}
+          disabled={selected.length === 0}
         >
-          {submitting ? 'Booking…' : selected.length === 0 ? 'Select a seat' : `Continue to pay ${rupee(total)}`}
+          {selected.length === 0 ? 'Select a seat' : `Continue to pay ${rupee(total)}`}
         </button>
         <p className="trip-summary__limit">Up to 6 seats per booking</p>
       </aside>
+      <PaymentModal
+        open={paymentOpen}
+        onClose={() => setPaymentOpen(false)}
+        trip={trip}
+        selected={selected}
+        total={total}
+        onConfirmPayment={handleConfirmPayment}
+      />
       <LoginPrompt open={loginOpen} onClose={() => setLoginOpen(false)} />
     </div>
   );
