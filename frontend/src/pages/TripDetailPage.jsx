@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import Navbar from '../components/layout/Navbar';
 import ErrorMessage from '../components/common/ErrorMessage';
 import LoadingBlock from '../components/common/LoadingBlock';
@@ -25,8 +25,6 @@ function rupee(amount) {
 
 export default function TripDetailPage() {
   const { id } = useParams();
-  const navigate = useNavigate();
-  const location = useLocation();
   const [trip, setTrip] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -72,13 +70,9 @@ export default function TripDetailPage() {
       <Navbar />
       <main className="trip-page">
         <div className="trip-page__inner">
-          <button
-            type="button"
-            className="trip-back"
-            onClick={() => (location.key !== 'default' ? navigate(-1) : navigate('/'))}
-          >
-            ← Back
-          </button>
+          <Link className="trip-back" to="/">
+            ← Back to trips
+          </Link>
           {error && <ErrorMessage message={error} onRetry={fetchTrip} />}
           <LoadingBlock active={loading} />
           {!loading && trip && (
