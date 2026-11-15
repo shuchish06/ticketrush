@@ -9,11 +9,13 @@ import './styles/global.css';
 const theme = createTheme({
   shape: { borderRadius: 4 },
   palette: {
-    primary: { main: '#2F9E8F' },
+    primary: { main: '#2F9E8F', contrastText: '#FFFFFF' },
+    success: { main: '#2E7D32', contrastText: '#FFFFFF' },
+    error: { main: '#B3261E', contrastText: '#FFFFFF' },
+    background: { paper: '#FFFFFF', default: '#F6FBF9' },
     secondary: { main: '#F2994A', dark: '#E0842F', contrastText: '#3A2108' },
     text: { primary: '#17302E', secondary: 'rgba(0, 0, 0, 0.6)' },
     divider: 'rgba(0, 0, 0, 0.12)',
-    background: { paper: '#FFFFFF' },
   },
   typography: {
     fontFamily: '"Poppins", system-ui, sans-serif',
@@ -107,6 +109,21 @@ const theme = createTheme({
       defaultProps: { underline: 'hover', color: 'primary' },
       styleOverrides: {
         root: { fontWeight: 600 },
+      },
+    },
+    MuiTab: {
+      styleOverrides: {
+        root: ({ theme: current }) => ({
+          minHeight: current.spacing(5.5),
+        }),
+      },
+    },
+    MuiPaginationItem: {
+      styleOverrides: {
+        root: ({ theme: current }) => ({
+          minWidth: current.spacing(5.5),
+          height: current.spacing(5.5),
+        }),
       },
     },
   },

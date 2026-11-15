@@ -1,15 +1,27 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import Navbar from '../components/layout/Navbar';
-import PageContainer from '../components/layout/PageContainer';
-import Button from '../components/common/Button';
+import { Link as RouterLink, useParams } from 'react-router-dom';
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import CancelOutlinedIcon from '@mui/icons-material/CancelOutlined';
+import DirectionsBusIcon from '@mui/icons-material/DirectionsBus';
+import TrainIcon from '@mui/icons-material/Train';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Chip from '@mui/material/Chip';
+import Divider from '@mui/material/Divider';
+import List from '@mui/material/List';
+import ListItem from '@mui/material/ListItem';
+import Paper from '@mui/material/Paper';
+import Skeleton from '@mui/material/Skeleton';
+import Stack from '@mui/material/Stack';
+import Typography from '@mui/material/Typography';
+import Alert from '@mui/material/Alert';
+import CancelBookingDialog from '../components/booking/CancelBookingDialog';
+import StatusChip from '../components/booking/StatusChip';
 import ErrorMessage from '../components/common/ErrorMessage';
-import LoadingBlock from '../components/common/LoadingBlock';
-import ConfirmDialog from '../components/common/ConfirmDialog';
-import Notice from '../components/common/Notice';
-import StatusBadge from '../components/common/StatusBadge';
+import PassengerPageShell from '../components/layout/PassengerPageShell';
 import { bookingService } from '../services/bookingService';
-import { formatWhen } from '../utils/format';
+import { formatDepartureParts } from '../utils/format';
+import { formatRupee, modeLabel } from '../utils/bookingUi';
 
 export default function BookingDetailPage() {
   const { bookingId } = useParams();
@@ -56,57 +68,219 @@ export default function BookingDetailPage() {
     }
   };
 
+  const seats = booking?.seats || [];
+  const seatCount = seats.length;
+  const perSeat =
+    seatCount > 0 && Number.isFinite(Number(booking?.total_price))
+      ? Number(booking.total_price) / seatCount
+      : 0;
+  const isUpcoming = String(booking?.state || '').toLowerCase() === 'upcoming';
+  const { time, date } = formatDepartureParts(booking?.departure_time);
+  const mode = modeLabel(booking?.mode);
+  const ModeIcon = mode === 'Train' ? TrainIcon : DirectionsBusIcon;
+
   return (
-    <>
-      <Navbar />
-      <main style={{ flex: 1, paddingTop: '2rem', paddingBottom: '2rem' }}>
-        <PageContainer>
-          <div style={{ marginBottom: '1rem' }}>
-            <Link to="/bookings" style={{ color: 'var(--color-muted)', fontSize: '0.9rem' }}>
-              ← My Bookings
-            </Link>
-          </div>
-          {error && <ErrorMessage message={error} onRetry={load} />}
-          <LoadingBlock active={loading} />
-          {!loading && booking && (
-            <>
-              <h1 style={{ fontSize: '1.5rem', marginBottom: '0.75rem' }}>
+    <PassengerPageShell>
+      <Button
+        component={RouterLink}
+        to="/bookings"
+        startIcon={<ArrowBackIcon />}
+        color="inherit"
+        sx={{
+          mb: 3,
+          minHeight: (theme) => theme.spacing(5.5),
+          color: 'text.secondary',
+          '&:hover': { color: 'primary.main' },
+        }}
+      >
+        My Bookings
+      </Button>
+
+      {error && !loading && (
+        <Box sx={{ textAlign: 'center', py: 4 }}>
+          <ErrorMessage message={error} onRetry={load} />
+          <Button component={RouterLink} to="/bookings" variant="contained" color="primary" sx={{ mt: 2 }}>
+            Back to My Bookings
+          </Button>
+        </Box>
+      )}
+
+      {loading && (
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: { xs: '1fr', md: (theme) => `minmax(0, 1fr) minmax(0, ${theme.spacing(45)})` },
+            columnGap: 4,
+            alignItems: 'start',
+          }}
+        >
+          <Stack spacing={2}>
+            <Skeleton variant="rounded" height={48} />
+            <Skeleton variant="rounded" height={120} />
+            <Skeleton variant="rounded" height={180} />
+          </Stack>
+          <Skeleton variant="rounded" height={200} />
+        </Box>
+      )}
+
+      {!loading && booking && (
+        <>
+          {notice && (
+            <Alert severity="success" sx={{ mb: 2 }} onClose={() => setNotice('')}>
+              {notice}
+            </Alert>
+          )}
+          {cancelError && <ErrorMessage message={cancelError} />}
+
+          <Box
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: { xs: '1fr', md: (theme) => `minmax(0, 1fr) minmax(0, ${theme.spacing(45)})` },
+              columnGap: 4,
+              rowGap: 3,
+              alignItems: 'start',
+            }}
+          >
+            <Box>
+              <Typography variant="h4" component="h1" fontWeight={700} color="text.primary">
                 {booking.origin} → {booking.destination}
-              </h1>
-              <Notice message={notice} />
-              {cancelError && <ErrorMessage message={cancelError} />}
-              <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem' }}>
-                <StatusBadge>{booking.state}</StatusBadge>
-                <StatusBadge>{booking.mode}</StatusBadge>
-              </div>
-              <p style={{ marginBottom: '0.35rem' }}>Departs {formatWhen(booking.departure_time)}</p>
-              <p style={{ marginBottom: '1rem', fontWeight: 700 }}>₹{Number(booking.total_price).toFixed(2)}</p>
-              <h2 style={{ fontSize: '1.05rem', marginBottom: '0.5rem' }}>Passengers</h2>
-              <ul style={{ marginBottom: '1.25rem', paddingLeft: '1.1rem' }}>
-                {(booking.seats || []).map((seat) => (
-                  <li key={seat.seat_number}>
-                    Seat {seat.seat_number}: {seat.passenger_name}
-                  </li>
-                ))}
-              </ul>
-              {booking.state === 'upcoming' && (
-                <Button type="button" variant="secondary" onClick={() => setConfirmOpen(true)}>
+              </Typography>
+              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 1.5, mb: 3 }}>
+                <StatusChip state={booking.state} />
+                <Chip
+                  size="small"
+                  variant="outlined"
+                  icon={<ModeIcon fontSize="small" />}
+                  label={mode}
+                />
+              </Box>
+
+              <Paper
+                variant="outlined"
+                sx={(theme) => ({
+                  p: 3,
+                  mb: 2,
+                  borderColor: 'divider',
+                  borderRadius: '2rem',
+                })}
+              >
+                <Typography variant="overline" color="text.secondary" display="block">
+                  Departs
+                </Typography>
+                <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 1.5, mt: 0.5 }}>
+                  <Typography variant="h5" fontWeight={700} color="text.primary">
+                    {time}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {date}
+                  </Typography>
+                </Box>
+              </Paper>
+
+              <Paper
+                variant="outlined"
+                sx={(theme) => ({
+                  p: 3,
+                  borderColor: 'divider',
+                  borderRadius: '2rem',
+                })}
+              >
+                <Typography variant="h6" fontWeight={700} color="text.primary" sx={{ mb: 1 }}>
+                  Passengers
+                </Typography>
+                <List disablePadding>
+                  {seats.map((seat, index) => (
+                    <ListItem
+                      key={seat.seat_number}
+                      disableGutters
+                      sx={{
+                        py: 1.5,
+                        gap: 2,
+                        borderTop: index > 0 ? 1 : 0,
+                        borderColor: 'divider',
+                      }}
+                    >
+                      <Chip
+                        size="small"
+                        variant="outlined"
+                        label={`Seat ${seat.seat_number}`}
+                        sx={{ minWidth: (theme) => theme.spacing(8) }}
+                      />
+                      <Typography variant="body1" fontWeight={500} color="text.primary">
+                        {seat.passenger_name}
+                      </Typography>
+                    </ListItem>
+                  ))}
+                </List>
+              </Paper>
+            </Box>
+
+            <Box sx={{ position: { md: 'sticky' }, top: (theme) => theme.spacing(3) }}>
+              <Paper
+                variant="outlined"
+                sx={(theme) => ({
+                  p: 3,
+                  borderColor: 'divider',
+                  borderRadius: '2rem',
+                })}
+              >
+                <Typography variant="overline" color="text.secondary" display="block">
+                  Payment
+                </Typography>
+                <Box
+                  sx={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'baseline',
+                    mt: 1,
+                    mb: 2,
+                  }}
+                >
+                  <Typography variant="body2" color="text.secondary">
+                    {seatCount} {seatCount === 1 ? 'seat' : 'seats'} × {formatRupee(perSeat)}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {formatRupee(booking.total_price)}
+                  </Typography>
+                </Box>
+                <Divider sx={{ mb: 2 }} />
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                  <Typography variant="subtitle1" fontWeight={600} color="text.primary">
+                    Total
+                  </Typography>
+                  <Typography variant="h5" fontWeight={700} color="text.primary">
+                    {formatRupee(booking.total_price)}
+                  </Typography>
+                </Box>
+              </Paper>
+
+              {isUpcoming && (
+                <Button
+                  variant="outlined"
+                  color="error"
+                  fullWidth
+                  size="large"
+                  startIcon={<CancelOutlinedIcon />}
+                  onClick={() => setConfirmOpen(true)}
+                  sx={(theme) => ({
+                    mt: 2,
+                    minHeight: theme.spacing(6),
+                  })}
+                >
                   Cancel booking
                 </Button>
               )}
-            </>
-          )}
-        </PageContainer>
-      </main>
-      <ConfirmDialog
+            </Box>
+          </Box>
+        </>
+      )}
+
+      <CancelBookingDialog
         open={confirmOpen}
-        title="Cancel this booking?"
-        message="The seats will be released. This cannot be undone from the ticket page."
-        confirmLabel="Cancel booking"
         busy={cancelling}
         onConfirm={cancel}
         onCancel={() => setConfirmOpen(false)}
       />
-    </>
+    </PassengerPageShell>
   );
 }

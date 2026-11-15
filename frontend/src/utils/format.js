@@ -1,8 +1,22 @@
+import dayjs from 'dayjs';
+
 export function formatWhen(value) {
   if (!value) return '—';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '—';
   return date.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+/** Time and date strings aligned with homepage result cards. */
+export function formatDepartureParts(value) {
+  const date = dayjs(value);
+  if (!date.isValid()) {
+    return { time: '—', date: '—' };
+  }
+  return {
+    time: date.format('h:mm A'),
+    date: date.format('ddd, D MMM YYYY'),
+  };
 }
 
 export function toIso(localValue) {
