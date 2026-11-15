@@ -70,33 +70,15 @@ export default function TripDetailPage() {
   return (
     <>
       <Navbar />
-<<<<<<< HEAD
-      <main style={{ flex: 1, paddingTop: '2rem', paddingBottom: '2rem' }}>
-        <PageContainer>
-          <div style={{ marginBottom: '1rem' }}>
-            <button
-              type="button"
-              onClick={() => (location.key !== 'default' ? navigate(-1) : navigate('/'))}
-              style={{
-                border: 'none',
-                background: 'none',
-                padding: 0,
-                font: 'inherit',
-                fontSize: '0.9rem',
-                color: 'var(--color-muted)',
-                cursor: 'pointer',
-              }}
-            >
-              ← Back
-            </button>
-          </div>
-=======
       <main className="trip-page">
         <div className="trip-page__inner">
-          <Link className="trip-back" to="/trips">
-            ← Back to trips
-          </Link>
->>>>>>> 309524d (booking page done)
+          <button
+            type="button"
+            className="trip-back"
+            onClick={() => (location.key !== 'default' ? navigate(-1) : navigate('/'))}
+          >
+            ← Back
+          </button>
           {error && <ErrorMessage message={error} onRetry={fetchTrip} />}
           <LoadingBlock active={loading} />
           {!loading && trip && (
