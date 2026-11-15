@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import dayjs from 'dayjs';
 import Box from '@mui/material/Box';
@@ -13,13 +13,32 @@ import Typography from '@mui/material/Typography';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined';
+import { DatePicker } from '@mui/x-date-pickers/DatePicker';
+import { TimePicker } from '@mui/x-date-pickers/TimePicker';
 
 import AdminLayout from '../../components/admin/AdminLayout';
 import ErrorMessage from '../../components/common/ErrorMessage';
 import { adminService } from '../../services/adminService';
-import { toIso } from '../../utils/format';
+import { useToast } from '../../context/ToastContext';
 import { formatRupee, modeLabel } from '../../utils/bookingUi';
 import { surfaceBorderRadius } from '../../theme/surfaceRadius';
+
+function combineDateAndTime(dateValue, timeValue) {
+  if (!dateValue?.isValid?.() || !timeValue?.isValid?.()) return null;
+  return dateValue
+    .hour(timeValue.hour())
+    .minute(timeValue.minute())
+    .second(0)
+    .millisecond(0);
+}
+
+const pickerFieldSx = {
+  width: '100%',
+  '& .MuiOutlinedInput-root': {
+    borderRadius: '8px',
+    backgroundColor: '#ffffff',
+  },
+};
 
 const PATTERNS = ['1+1', '2+1', '2+2', '2+3', 'sequence'];
 const SEATS_PER_ROW = {
@@ -70,6 +89,7 @@ const cardPaperSx = {
 
 export default function TripFormPage() {
   const navigate = useNavigate();
+  const toast = useToast();
   const [routes, setRoutes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -80,8 +100,10 @@ export default function TripFormPage() {
   const [routeId, setRouteId] = useState('');
   const [mode, setMode] = useState('bus');
   const [vehicleClass, setVehicleClass] = useState('Seater');
-  const [departureTime, setDepartureTime] = useState('');
-  const [arrivalTime, setArrivalTime] = useState('');
+  const [departureDate, setDepartureDate] = useState(null);
+  const [departureClock, setDepartureClock] = useState(null);
+  const [arrivalDate, setArrivalDate] = useState(null);
+  const [arrivalClock, setArrivalClock] = useState(null);
   const [price, setPrice] = useState('');
   const [totalSeats, setTotalSeats] = useState('40');
 
@@ -155,6 +177,26 @@ export default function TripFormPage() {
     );
   };
 
+  const departureAt = useMemo(
+    () => combineDateAndTime(departureDate, departureClock),
+    [departureDate, departureClock]
+  );
+  const arrivalAt = useMemo(
+    () => combineDateAndTime(arrivalDate, arrivalClock),
+    [arrivalDate, arrivalClock]
+  );
+  const now = dayjs();
+  const departureIsToday = Boolean(departureDate?.isValid?.() && departureDate.isSame(now, 'day'));
+  const arrivalSameDayAsDeparture = Boolean(
+    departureAt && arrivalDate?.isValid?.() && arrivalDate.isSame(departureAt, 'day')
+  );
+
+  useEffect(() => {
+    if (departureAt && arrivalAt && !arrivalAt.isAfter(departureAt)) {
+      setArrivalClock(null);
+    }
+  }, [departureAt, arrivalAt]);
+
   // Submit Handler
   const submit = async (event) => {
     event.preventDefault();
@@ -165,16 +207,21 @@ export default function TripFormPage() {
       return;
     }
 
-    const departureIso = toIso(departureTime);
-    const arrivalIso = toIso(arrivalTime);
-    if (!departureIso || !arrivalIso) {
-      setFormError('Enter both a departure and an arrival time.');
+    if (!departureAt || !arrivalAt) {
+      setFormError('Enter date and time for both departure and arrival.');
       return;
     }
-    if (new Date(arrivalIso) <= new Date(departureIso)) {
-      setFormError('Arrival time must be after departure time.');
+    if (departureAt.isBefore(dayjs())) {
+      setFormError('Departure cannot be before the present time.');
       return;
     }
+    if (!arrivalAt.isAfter(departureAt)) {
+      setFormError('Arrival must be after departure.');
+      return;
+    }
+
+    const departureIso = departureAt.toISOString();
+    const arrivalIso = arrivalAt.toISOString();
 
     const seatLayout =
       layoutKind === 'coaches'
@@ -225,9 +272,17 @@ export default function TripFormPage() {
         total_seats: Number(totalSeats),
         seat_layout: seatLayout,
       });
+      toast.success({
+        title: 'Trip created',
+        message: 'New trip has been scheduled.',
+      });
       navigate(`/admin/trips/${created.id}`, { state: { trip: created } });
     } catch (err) {
       setFormError(err.message || 'Could not create the trip.');
+      toast.error({
+        title: 'Creation failed',
+        message: err.message || 'Could not create the trip.',
+      });
     } finally {
       setSaving(false);
     }
@@ -236,12 +291,8 @@ export default function TripFormPage() {
   const selectedRoute = routes.find((r) => r.id === routeId);
   const routeDisplay = selectedRoute ? `${selectedRoute.origin} → ${selectedRoute.destination}` : 'Not chosen';
   const vehicleDisplay = `${modeLabel(mode)} · ${vehicleClass || 'Seater'}`;
-  const departsDisplay = departureTime && dayjs(departureTime).isValid()
-    ? dayjs(departureTime).format('D MMM YYYY, h:mm a')
-    : '—';
-  const arrivesDisplay = arrivalTime && dayjs(arrivalTime).isValid()
-    ? dayjs(arrivalTime).format('D MMM YYYY, h:mm a')
-    : '—';
+  const departsDisplay = departureAt ? departureAt.format('D MMM YYYY, h:mm a') : '—';
+  const arrivesDisplay = arrivalAt ? arrivalAt.format('D MMM YYYY, h:mm a') : '—';
   const priceDisplay = price ? formatRupee(price) : '—';
   const seatsDisplay = totalSeats || '—';
 
@@ -283,8 +334,15 @@ export default function TripFormPage() {
       );
     }
 
-    // Pattern preview
+    // Pattern preview — labels match backend seat_layout.generate_seats (1A, 1B…).
     const previewRows = Math.min(Number(rows) || 6, 6);
+    const patternLetters = {
+      '1+1': ['A', 'B'],
+      '2+1': ['A', 'B', 'C'],
+      '2+2': ['A', 'B', 'C', 'D'],
+      '2+3': ['A', 'B', 'C', 'D', 'E'],
+    };
+    const letters = patternLetters[pattern] || null;
     let leftCols = 2;
     let rightCols = 2;
     if (pattern === '1+1') {
@@ -304,13 +362,20 @@ export default function TripFormPage() {
     let currentSeatNumber = 1;
     const rowList = [];
     for (let r = 0; r < previewRows; r++) {
+      const rowNumber = r + 1;
       const leftSeats = [];
       for (let lc = 0; lc < leftCols; lc++) {
-        leftSeats.push(currentSeatNumber++);
+        leftSeats.push(
+          letters ? `${rowNumber}${letters[lc]}` : String(currentSeatNumber++)
+        );
       }
       const rightSeats = [];
       for (let rc = 0; rc < rightCols; rc++) {
-        rightSeats.push(currentSeatNumber++);
+        rightSeats.push(
+          letters
+            ? `${rowNumber}${letters[leftCols + rc]}`
+            : String(currentSeatNumber++)
+        );
       }
       rowList.push({ rowIdx: r, leftSeats, rightSeats });
     }
@@ -546,37 +611,89 @@ export default function TripFormPage() {
                   gap: 2,
                 }}
               >
-                {/* Departure Datetime */}
                 <Box>
                   <Typography variant="body2" fontWeight={600} color="#143D31" sx={{ mb: 0.8 }}>
-                    Departure *
+                    Departure date *
                   </Typography>
-                  <TextField
-                    type="datetime-local"
-                    fullWidth
-                    size="small"
-                    value={departureTime}
-                    onChange={(e) => setDepartureTime(e.target.value)}
-                    sx={inputFieldSx}
+                  <DatePicker
+                    value={departureDate}
+                    onChange={(next) => {
+                      setDepartureDate(next);
+                      if (next?.isValid?.() && arrivalDate?.isValid?.() && arrivalDate.isBefore(next, 'day')) {
+                        setArrivalDate(next);
+                      }
+                    }}
+                    minDate={now.startOf('day')}
+                    slotProps={{
+                      textField: {
+                        size: 'small',
+                        fullWidth: true,
+                        sx: pickerFieldSx,
+                      },
+                    }}
                   />
                 </Box>
 
-                {/* Arrival Datetime */}
                 <Box>
                   <Typography variant="body2" fontWeight={600} color="#143D31" sx={{ mb: 0.8 }}>
-                    Arrival *
+                    Departure time *
                   </Typography>
-                  <TextField
-                    type="datetime-local"
-                    fullWidth
-                    size="small"
-                    value={arrivalTime}
-                    onChange={(e) => setArrivalTime(e.target.value)}
-                    sx={inputFieldSx}
+                  <TimePicker
+                    value={departureClock}
+                    onChange={setDepartureClock}
+                    minTime={departureIsToday ? now : undefined}
+                    ampm
+                    slotProps={{
+                      textField: {
+                        size: 'small',
+                        fullWidth: true,
+                        sx: pickerFieldSx,
+                        helperText: 'Cannot be before now',
+                      },
+                    }}
                   />
-                  <Typography variant="caption" color="#68877E" sx={{ mt: 0.6, display: 'block', fontSize: '0.78rem' }}>
-                    Must be after departure
+                </Box>
+
+                <Box>
+                  <Typography variant="body2" fontWeight={600} color="#143D31" sx={{ mb: 0.8 }}>
+                    Arrival date *
                   </Typography>
+                  <DatePicker
+                    value={arrivalDate}
+                    onChange={setArrivalDate}
+                    minDate={(departureDate?.isValid?.() ? departureDate : now).startOf('day')}
+                    slotProps={{
+                      textField: {
+                        size: 'small',
+                        fullWidth: true,
+                        sx: pickerFieldSx,
+                      },
+                    }}
+                  />
+                </Box>
+
+                <Box>
+                  <Typography variant="body2" fontWeight={600} color="#143D31" sx={{ mb: 0.8 }}>
+                    Arrival time *
+                  </Typography>
+                  <TimePicker
+                    value={arrivalClock}
+                    onChange={setArrivalClock}
+                    minTime={
+                      arrivalSameDayAsDeparture
+                        ? departureAt.add(1, 'minute')
+                        : undefined
+                    }
+                    ampm
+                    slotProps={{
+                      textField: {
+                        size: 'small',
+                        fullWidth: true,
+                        sx: pickerFieldSx,
+                        helperText: 'Must be after departure',
+                      },
+                    }}
+                  />
                 </Box>
               </Box>
             </Paper>

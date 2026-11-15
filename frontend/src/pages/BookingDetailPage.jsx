@@ -16,6 +16,7 @@ import CancelBookingDialog from '../components/booking/CancelBookingDialog';
 import ErrorMessage from '../components/common/ErrorMessage';
 import PassengerPageShell from '../components/layout/PassengerPageShell';
 import { bookingService } from '../services/bookingService';
+import { useToast } from '../context/ToastContext';
 import { surfaceBorderRadius } from '../theme/surfaceRadius';
 import {
   boardingCode,
@@ -33,13 +34,13 @@ function placeMark(code, name) {
 
 export default function BookingDetailPage() {
   const { bookingId } = useParams();
+  const toast = useToast();
   const [booking, setBooking] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState('');
-  const [notice, setNotice] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -67,10 +68,17 @@ export default function BookingDetailPage() {
       const updated = await bookingService.cancel(bookingId);
       setBooking(updated);
       setConfirmOpen(false);
-      setNotice('Booking cancelled. The seats are free again.');
+      toast.success({
+        title: 'Booking cancelled',
+        message: 'The seats are free again.',
+      });
     } catch (err) {
       setCancelError(err.message || 'Could not cancel this booking.');
       setConfirmOpen(false);
+      toast.error({
+        title: 'Cancellation failed',
+        message: err.message || 'Could not cancel this booking.',
+      });
     } finally {
       setCancelling(false);
     }
@@ -129,11 +137,6 @@ export default function BookingDetailPage() {
 
       {!loading && booking && (
         <>
-          {notice && (
-            <Alert severity="success" sx={{ mb: 2 }} onClose={() => setNotice('')}>
-              {notice}
-            </Alert>
-          )}
           {cancelError && <ErrorMessage message={cancelError} />}
 
           <Box

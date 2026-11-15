@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import dayjs from 'dayjs';
 import DirectionsBusIcon from '@mui/icons-material/DirectionsBus';
@@ -47,6 +47,20 @@ import {
   updateHomeScroll,
 } from '../utils/homePageCache';
 import '../styles/home.css';
+
+const selectFieldSx = {
+  '& .MuiSelect-select': {
+    paddingRight: '38px !important',
+    boxSizing: 'border-box',
+    display: 'flex',
+    alignItems: 'center',
+  },
+  '& .MuiSelect-icon': {
+    right: '10px !important',
+    position: 'absolute',
+    pointerEvents: 'none',
+  },
+};
 
 function SearchDivider({ className, sx }) {
   return (
@@ -246,7 +260,7 @@ export default function HomePage() {
     };
   }, [searched]);
 
-  const loadRoutes = async () => {
+  const loadRoutes = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
@@ -254,11 +268,11 @@ export default function HomePage() {
       setRoutes(Array.isArray(data) ? data : []);
     } catch (err) {
       setRoutes([]);
-      setError(err.message || 'Could not load popular routes.');
+      setError(err.message || 'Could not load routes.');
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadRoutes();
@@ -266,7 +280,7 @@ export default function HomePage() {
       .check()
       .then(() => setBackendStatus('online'))
       .catch(() => setBackendStatus('unreachable'));
-  }, []);
+  }, [loadRoutes]);
 
   const runSearch = async (overrides = {}, page = 1) => {
     const next = {
@@ -382,7 +396,7 @@ export default function HomePage() {
   // ---------------------------------------------------------------------------
   useLayoutEffect(() => {
     const scroller = heroScrollRef.current;
-    const hero    = scroller?.closest('.home-hero');
+    const hero = scroller?.closest('.home-hero');
     if (!scroller || !hero) return undefined;
 
     // Respect reduced-motion: freeze at "all" position and return early.
@@ -408,18 +422,18 @@ export default function HomePage() {
     const STARTUP_DELAY_MS = 900;
 
     // ── State ──────────────────────────────────────────────────────────────
-    let phase    = 0.25;   // start at 0.25 → sin(0.25·2π)=1 → progress=1→bus
+    let phase = 0.25;   // start at 0.25 → sin(0.25·2π)=1 → progress=1→bus
     let lastTime = null;
-    let frame    = 0;
-    let started  = false;
-    let startAt  = performance.now() + STARTUP_DELAY_MS;
+    let frame = 0;
+    let started = false;
+    let startAt = performance.now() + STARTUP_DELAY_MS;
 
     // ── Core math ──────────────────────────────────────────────────────────
     // Maps a [0,1) phase to a [0,1] progress value using a shaped sine.
     // sin(phase · 2π) cycles −1 → +1 → −1. We bias toward the extremes with
     // a power curve, then rescale to [0,1].
     const phaseToProgress = (ph) => {
-      const raw    = Math.sin(ph * 2 * Math.PI);           // −1 … +1
+      const raw = Math.sin(ph * 2 * Math.PI);           // −1 … +1
       const shaped = Math.sign(raw) * Math.abs(raw) ** DWELL_POWER; // squish toward ±1
       return (shaped + 1) / 2;                             // → 0 … 1
     };
@@ -443,7 +457,7 @@ export default function HomePage() {
       }
 
       if (!started) {
-        started  = true;
+        started = true;
         lastTime = now;
       }
 
@@ -517,253 +531,254 @@ export default function HomePage() {
 
         <div className="home-sheet">
           <Container maxWidth="lg">
-          <div ref={searchSlotRef} className="home-search-slot">
-          <Paper
-            className="home-search"
-            component="form"
-            elevation={0}
-            onSubmit={handleSearch}
-            sx={(theme) => ({
-              width: '100%',
-              borderRadius: `1rem`,
-              padding: '12px 12px 12px 20px',
-              backgroundColor: 'background.paper',
-              boxShadow: '0 8px 24px rgba(0, 0, 0, 0.08)',
-            })}
-          >
-            <Box
-              className="home-search-grid"
-              sx={(theme) => ({
-                display: 'grid',
-                alignItems: 'end',
-                columnGap: 2,
-                rowGap: 3,
-                [theme.breakpoints.up('md')]: {
-                  rowGap: 'calc(var(--search-expand, 0) * 24px)',
-                  gridTemplateRows: 'auto calc(var(--search-expand, 0) * var(--search-extra, 0px))',
-                },
-                gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 0.8fr) auto minmax(0, 0.7fr) auto',
-                [theme.breakpoints.down('md')]: {
-                  gridTemplateColumns: '1fr',
-                },
-              })}
-            >
-              <Box>
-                <LocationInput
-                  id="home-origin"
-                  label="From"
-                  placeholder="City"
-                  value={origin}
-                  onChange={setOrigin}
-                  kind={mode === 'bus' ? 'city' : mode === 'train' ? 'station' : ''}
-                />
-              </Box>
-              <SearchDivider />
-              <LocationInput
-                id="home-destination"
-                label="To"
-                placeholder="City"
-                value={destination}
-                onChange={setDestination}
-                kind={mode === 'bus' ? 'city' : mode === 'train' ? 'station' : ''}
-              />
-              <SearchDivider />
-              <Box>
-                <Typography
-                  component="label"
-                  htmlFor="home-date"
-                  variant="subtitle2"
-                  sx={{ display: 'block', mb: 0.5, color: 'text.secondary', textAlign: 'left' }}
-                >
-                  Date
-                </Typography>
-                <DatePicker
-                  value={date ? dayjs(date) : null}
-                  onChange={(next) => setDate(next && next.isValid() ? next.format('YYYY-MM-DD') : '')}
-                  slots={{ openPickerIcon: CalendarMonthOutlinedIcon }}
-                  slotProps={{
-                    textField: {
-                      id: 'home-date',
-                      variant: 'outlined',
-                      size: 'medium',
-                      fullWidth: true,
-                      hiddenLabel: true,
-                      sx: { minWidth: 0 },
-                    },
-                    openPickerIcon: { sx: { fontSize: 20, color: 'action.active' } },
-                    popper: { placement: 'top-start' },
-                  }}
-                />
-              </Box>
-              <SearchDivider />
-              <Box>
-                <Typography
-                  component="label"
-                  htmlFor="home-mode"
-                  variant="subtitle2"
-                  sx={{ display: 'block', mb: 0.5, color: 'text.secondary', textAlign: 'left' }}
-                >
-                  Mode
-                </Typography>
-                <TextField
-                  id="home-mode"
-                  select
-                  value={mode}
-                  onChange={(event) => setMode(event.target.value)}
-                  variant="outlined"
-                  size="medium"
-                  fullWidth
-                  hiddenLabel
-                  slotProps={{
-                    select: {
-                      displayEmpty: true,
-                      MenuProps: {
-                        anchorOrigin: { vertical: 'top', horizontal: 'left' },
-                        transformOrigin: { vertical: 'bottom', horizontal: 'left' },
-                      },
-                    },
-                  }}
-                >
-                  <MenuItem value="">All</MenuItem>
-                  <MenuItem value="bus">Bus</MenuItem>
-                  <MenuItem value="train">Train</MenuItem>
-                </TextField>
-              </Box>
-              <Button
-                type="submit"
-                variant="contained"
-                color="secondary"
-                size="large"
-                disableElevation
-                startIcon={<SearchIcon sx={{ fontSize: 20 }} />}
+            <div ref={searchSlotRef} className="home-search-slot">
+              <Paper
+                className="home-search"
+                component="form"
+                elevation={0}
+                onSubmit={handleSearch}
                 sx={(theme) => ({
-                  height: 48,
-                  minWidth: 120,
-                  px: 4,
-                  alignSelf: 'center',
-                  borderRadius: '8px',
-                  [theme.breakpoints.down('md')]: { width: '100%' },
+                  width: '100%',
+                  borderRadius: `1rem`,
+                  padding: '12px 12px 12px 20px',
+                  backgroundColor: 'background.paper',
+                  boxShadow: '0 8px 24px rgba(0, 0, 0, 0.08)',
                 })}
               >
-                Search
-              </Button>
-              {searched && (
-                <>
-                  <Box className="home-search-extra" sx={{ gridColumn: '1', gridRow: '2' }}>
-                    <Typography component="label" htmlFor="home-min-price" variant="subtitle2" sx={{ display: 'block', mb: 0.5, color: 'text.secondary' }}>
-                      Min price
-                    </Typography>
-                    <TextField
-                      id="home-min-price"
-                      type="number"
-                      value={minPrice}
-                      onChange={(event) => setMinPrice(event.target.value)}
-                      placeholder="0"
-                      variant="outlined"
-                      size="medium"
-                      fullWidth
-                      hiddenLabel
-                      slotProps={{ htmlInput: { min: 0, step: 1 } }}
+                <Box
+                  className="home-search-grid"
+                  sx={(theme) => ({
+                    display: 'grid',
+                    alignItems: 'end',
+                    columnGap: 2,
+                    rowGap: 3,
+                    [theme.breakpoints.up('md')]: {
+                      rowGap: 'calc(var(--search-expand, 0) * 24px)',
+                      gridTemplateRows: 'auto calc(var(--search-expand, 0) * var(--search-extra, 0px))',
+                    },
+                    gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 0.8fr) auto minmax(0, 0.7fr) auto',
+                    [theme.breakpoints.down('md')]: {
+                      gridTemplateColumns: '1fr',
+                    },
+                  })}
+                >
+                  <Box>
+                    <LocationInput
+                      id="home-origin"
+                      label="From"
+                      placeholder="City"
+                      value={origin}
+                      onChange={setOrigin}
+                      kind={mode === 'bus' ? 'city' : mode === 'train' ? 'station' : ''}
                     />
                   </Box>
-                  <SearchDivider className="home-search-extra" sx={{ gridColumn: '2', gridRow: '2' }} />
-                  <Box className="home-search-extra" sx={{ gridColumn: '3', gridRow: '2' }}>
-                    <Typography component="label" htmlFor="home-max-price" variant="subtitle2" sx={{ display: 'block', mb: 0.5, color: 'text.secondary' }}>
-                      Max price
+                  <SearchDivider />
+                  <LocationInput
+                    id="home-destination"
+                    label="To"
+                    placeholder="City"
+                    value={destination}
+                    onChange={setDestination}
+                    kind={mode === 'bus' ? 'city' : mode === 'train' ? 'station' : ''}
+                  />
+                  <SearchDivider />
+                  <Box>
+                    <Typography
+                      component="label"
+                      htmlFor="home-date"
+                      variant="subtitle2"
+                      sx={{ display: 'block', mb: 0.5, color: 'text.secondary', textAlign: 'left' }}
+                    >
+                      Date
                     </Typography>
-                    <TextField
-                      id="home-max-price"
-                      type="number"
-                      value={maxPrice}
-                      onChange={(event) => setMaxPrice(event.target.value)}
-                      placeholder="Any"
-                      variant="outlined"
-                      size="medium"
-                      fullWidth
-                      hiddenLabel
-                      slotProps={{ htmlInput: { min: 0, step: 1 } }}
+                    <DatePicker
+                      value={date ? dayjs(date) : null}
+                      onChange={(next) => setDate(next && next.isValid() ? next.format('YYYY-MM-DD') : '')}
+                      slots={{ openPickerIcon: CalendarMonthOutlinedIcon }}
+                      slotProps={{
+                        textField: {
+                          id: 'home-date',
+                          variant: 'outlined',
+                          size: 'medium',
+                          fullWidth: true,
+                          hiddenLabel: true,
+                          sx: { minWidth: 0 },
+                        },
+                        openPickerIcon: { sx: { fontSize: 20, color: 'action.active' } },
+                        popper: { placement: 'top-start' },
+                      }}
                     />
                   </Box>
-                  <SearchDivider className="home-search-extra" sx={{ gridColumn: '4', gridRow: '2' }} />
-                  <Box className="home-search-extra" sx={{ gridColumn: '5', gridRow: '2' }}>
-                    <Typography component="label" htmlFor="home-sort" variant="subtitle2" sx={{ display: 'block', mb: 0.5, color: 'text.secondary' }}>
-                      Sort
+                  <SearchDivider />
+                  <Box>
+                    <Typography
+                      component="label"
+                      htmlFor="home-mode"
+                      variant="subtitle2"
+                      sx={{ display: 'block', mb: 0.5, color: 'text.secondary', textAlign: 'left' }}
+                    >
+                      Mode
                     </Typography>
                     <TextField
-                      id="home-sort"
+                      id="home-mode"
                       select
-                      value={sort}
-                      onChange={(event) => setSort(event.target.value)}
+                      value={mode}
+                      onChange={(event) => setMode(event.target.value)}
                       variant="outlined"
                       size="medium"
                       fullWidth
                       hiddenLabel
-                      slotProps={{ select: { displayEmpty: true } }}
-                    />
+                      sx={selectFieldSx}
+                      slotProps={{
+                        select: {
+                          displayEmpty: true,
+                          MenuProps: {
+                            anchorOrigin: { vertical: 'top', horizontal: 'left' },
+                            transformOrigin: { vertical: 'bottom', horizontal: 'left' },
+                          },
+                        },
+                      }}
+                    >
+                      <MenuItem value="">All</MenuItem>
+                      <MenuItem value="bus">Bus</MenuItem>
+                      <MenuItem value="train">Train</MenuItem>
+                    </TextField>
                   </Box>
-                  <SearchDivider className="home-search-extra" sx={{ gridColumn: '6', gridRow: '2' }} />
-                  <Button
-                    className="home-search-extra home-search-reset"
-                    type="button"
-                    variant="outlined"
-                    color="error"
-                    aria-label="Reset"
-                    onClick={handleReset}
-                    sx={{
-                      gridColumn: '7',
-                      gridRow: '2',
-                      alignSelf: 'end',
-                      minWidth: 40,
-                      width: 40,
-                      height: 40,
-                      p: 0,
-                      borderRadius: '8px',
-                    }}
-                  >
-                    <RestartAltIcon />
-                  </Button>
-                </>
-              )}
-            </Box>
-          </Paper>
-          </div>
+                <Button
+                  type="submit"
+                  variant="contained"
+                  color="secondary"
+                  size="large"
+                  disableElevation
+                  startIcon={<SearchIcon sx={{ fontSize: 20 }} />}
+                  sx={(theme) => ({
+                    height: 48,
+                    minWidth: 120,
+                    px: 4,
+                    alignSelf: 'center',
+                    borderRadius: '8px',
+                    [theme.breakpoints.down('md')]: { width: '100%' },
+                  })}
+                >
+                  Search
+                </Button>
+                {searched && (
+                  <>
+                    <Box className="home-search-extra" sx={{ gridColumn: '1', gridRow: '2' }}>
+                      <Typography component="label" htmlFor="home-min-price" variant="subtitle2" sx={{ display: 'block', mb: 0.5, color: 'text.secondary' }}>
+                        Min price
+                      </Typography>
+                      <TextField
+                        id="home-min-price"
+                        type="number"
+                        value={minPrice}
+                        onChange={(event) => setMinPrice(event.target.value)}
+                        placeholder="0"
+                        variant="outlined"
+                        size="medium"
+                        fullWidth
+                        hiddenLabel
+                        slotProps={{ htmlInput: { min: 0, step: 1 } }}
+                      />
+                    </Box>
+                    <SearchDivider className="home-search-extra" sx={{ gridColumn: '2', gridRow: '2' }} />
+                    <Box className="home-search-extra" sx={{ gridColumn: '3', gridRow: '2' }}>
+                      <Typography component="label" htmlFor="home-max-price" variant="subtitle2" sx={{ display: 'block', mb: 0.5, color: 'text.secondary' }}>
+                        Max price
+                      </Typography>
+                      <TextField
+                        id="home-max-price"
+                        type="number"
+                        value={maxPrice}
+                        onChange={(event) => setMaxPrice(event.target.value)}
+                        placeholder="Any"
+                        variant="outlined"
+                        size="medium"
+                        fullWidth
+                        hiddenLabel
+                        slotProps={{ htmlInput: { min: 0, step: 1 } }}
+                      />
+                    </Box>
+                    <SearchDivider className="home-search-extra" sx={{ gridColumn: '4', gridRow: '2' }} />
+                    <Box className="home-search-extra" sx={{ gridColumn: '5', gridRow: '2' }}>
+                      <Typography component="label" htmlFor="home-sort" variant="subtitle2" sx={{ display: 'block', mb: 0.5, color: 'text.secondary' }}>
+                        Sort
+                      </Typography>
+                      <TextField
+                        id="home-sort"
+                        select
+                        value={sort}
+                        onChange={(event) => setSort(event.target.value)}
+                        variant="outlined"
+                        size="medium"
+                        fullWidth
+                        hiddenLabel
+                        slotProps={{ select: { displayEmpty: true } }}
+                      />
+                    </Box>
+                    <SearchDivider className="home-search-extra" sx={{ gridColumn: '6', gridRow: '2' }} />
+                    <Button
+                      className="home-search-extra home-search-reset"
+                      type="button"
+                      variant="outlined"
+                      color="error"
+                      aria-label="Reset"
+                      onClick={handleReset}
+                      sx={{
+                        gridColumn: '7',
+                        gridRow: '2',
+                        alignSelf: 'end',
+                        minWidth: 40,
+                        width: 40,
+                        height: 40,
+                        p: 0,
+                        borderRadius: '8px',
+                      }}
+                    >
+                      <RestartAltIcon />
+                    </Button>
+                  </>
+                )}
+              </Box>
+            </Paper>
+        </div>
 
-          <Box
-            className="home-below"
-            sx={(theme) => ({
-              display: 'grid',
-              alignItems: 'start',
-              columnGap: 4,
-              rowGap: 4,
-              mt: 5,
-              gridTemplateColumns: profile?.role === 'passenger' ? 'minmax(0, 1fr) 360px' : 'minmax(0, 1fr)',
-              [theme.breakpoints.down('md')]: { gridTemplateColumns: 'minmax(0, 1fr)' },
-            })}
-          >
+        <Box
+          className="home-below"
+          sx={(theme) => ({
+            display: 'grid',
+            alignItems: 'start',
+            columnGap: 4,
+            rowGap: 4,
+            mt: 5,
+            gridTemplateColumns: profile?.role === 'passenger' ? 'minmax(0, 1fr) 360px' : 'minmax(0, 1fr)',
+            [theme.breakpoints.down('md')]: { gridTemplateColumns: 'minmax(0, 1fr)' },
+          })}
+        >
           <div className="home-main">
-          {searched && (
-            <ResultsList
-              trips={trips}
-              loading={tripLoading}
-              error={tripError}
-              total={tripTotal}
-              page={tripPage}
-              limit={tripLimit}
-              mode={mode}
-              onPageChange={(nextPage) => runSearch({}, nextPage)}
-              onRetry={() => runSearch({}, tripPage)}
-              onClearFilters={handleClearFilters}
-            />
-          )}
-          <Typography variant="h5" component="h2" fontWeight={700} color="text.primary" sx={{ mb: 2 }}>
-            Popular routes
-          </Typography>
-          {error && <ErrorMessage message={error} onRetry={loadRoutes} />}
-          <LoadingBlock active={loading} />
-          {!loading && !error && routes.length === 0 && (
-            <EmptyState message="No popular routes yet." />
-          )}
-          {!loading && routes.length > 0 && (
+            {searched && (
+              <ResultsList
+                trips={trips}
+                loading={tripLoading}
+                error={tripError}
+                total={tripTotal}
+                page={tripPage}
+                limit={tripLimit}
+                mode={mode}
+                onPageChange={(nextPage) => runSearch({}, nextPage)}
+                onRetry={() => runSearch({}, tripPage)}
+                onClearFilters={handleClearFilters}
+              />
+            )}
+            <Typography variant="h5" component="h2" fontWeight={700} color="text.primary" sx={{ mb: 2 }}>
+              Popular routes
+            </Typography>
+            {error && <ErrorMessage message={error} onRetry={loadRoutes} />}
+            <LoadingBlock active={loading} />
+            {!loading && !error && routes.length === 0 && (
+              <EmptyState message="No popular routes yet." />
+            )}
+            {!loading && routes.length > 0 && (
             <Box
               sx={(theme) => ({
                 display: 'grid',
@@ -774,8 +789,19 @@ export default function HomePage() {
             >
               {routes.map((route) => {
                 const count = Number(route.booking_count) || 0;
-                const bookings = count === 0 ? 'No bookings yet' : `${count} ${count === 1 ? 'booking' : 'bookings'}`;
+                const tripCount = Number(route.trip_count) || 0;
                 const mode = route.mode === 'train' ? 'Train' : 'Bus';
+                const isNewRoute = count === 0 && tripCount === 0;
+
+                let subtitle = `${route.distance_km} km`;
+                if (count > 0) {
+                  subtitle += ` · ${count} ${count === 1 ? 'booking' : 'bookings'}`;
+                } else if (tripCount > 0) {
+                  subtitle += ` · ${tripCount} ${tripCount === 1 ? 'trip' : 'trips'} scheduled`;
+                } else {
+                  subtitle += ' · Trips coming soon';
+                }
+
                 return (
                   <Card
                     key={route.id}
@@ -794,15 +820,29 @@ export default function HomePage() {
                         </Typography>
                         <ChevronRightIcon fontSize="small" color="action" />
                       </Box>
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 1.5 }}>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 1.5, flexWrap: 'wrap' }}>
                         <Chip
                           size="small"
                           variant="outlined"
                           label={mode}
                           icon={mode === 'Train' ? <TrainIcon /> : <DirectionsBusIcon />}
                         />
+                        {isNewRoute && (
+                          <Chip
+                            size="small"
+                            label="New"
+                            sx={{
+                              backgroundColor: '#E6F4EA',
+                              color: '#137333',
+                              fontWeight: 600,
+                              height: 24,
+                              fontSize: '0.75rem',
+                              border: '1px solid #CEEAD6',
+                            }}
+                          />
+                        )}
                         <Typography variant="body2" color="text.secondary">
-                          {route.distance_km} km · {bookings}
+                          {subtitle}
                         </Typography>
                       </Box>
                     </CardActionArea>
@@ -836,22 +876,22 @@ export default function HomePage() {
           )}
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 6, mb: 4 }}>
-            <Box
-              sx={{
-                width: (theme) => theme.spacing(1),
-                height: (theme) => theme.spacing(1),
-                borderRadius: '50%',
-                bgcolor: backendStatus === 'unreachable' ? 'error.main' : backendStatus === 'online' ? 'success.main' : 'action.disabled',
-              }}
-            />
-            <Typography variant="caption" color="text.secondary">
-              {backendStatus === 'unreachable'
-                ? 'Service unavailable'
-                : backendStatus === 'checking'
-                  ? 'Checking status…'
-                  : 'All systems operational'}
-            </Typography>
-          </Box>
+              <Box
+                sx={{
+                  width: (theme) => theme.spacing(1),
+                  height: (theme) => theme.spacing(1),
+                  borderRadius: '50%',
+                  bgcolor: backendStatus === 'unreachable' ? 'error.main' : backendStatus === 'online' ? 'success.main' : 'action.disabled',
+                }}
+              />
+              <Typography variant="caption" color="text.secondary">
+                {backendStatus === 'unreachable'
+                  ? 'Service unavailable'
+                  : backendStatus === 'checking'
+                    ? 'Checking status…'
+                    : 'All systems operational'}
+              </Typography>
+            </Box>
           </Container>
         </div>
       </main>

@@ -79,3 +79,48 @@ def test_popular_routes_break_ties_by_name_and_cap_at_ten():
     assert len(popular) == 10
     assert popular[0].origin == "City 01"
     assert all(row.booking_count == 0 for row in popular)
+
+
+def test_list_routes_includes_all_active_routes_and_trip_counts():
+    routes = [
+        {"id": f"r{i}", "origin": f"City {i:02d}", "destination": "End", "distance_km": 100, "mode": "bus", "is_active": True}
+        for i in range(1, 16)
+    ]
+    trips = [{"id": "t1", "route_id": "r1"}, {"id": "t2", "route_id": "r1"}]
+    bookings = ["t1"]  # r1 has 1 booking, 2 trips; others have 0 bookings, 0 trips
+    service = _service(routes, trips, bookings)
+
+    all_routes = service.list_routes(limit=50)
+    assert len(all_routes) == 15
+    assert all_routes[0].id == "r1"
+    assert all_routes[0].booking_count == 1
+    assert all_routes[0].trip_count == 2
+    # Newly created route with 0 bookings is included!
+    assert any(r.id == "r15" for r in all_routes)
+
+
+def test_list_routes_filters_by_mode():
+    routes = [
+        {"id": "r1", "origin": "Delhi", "destination": "Jaipur", "mode": "bus", "is_active": True},
+        {"id": "r2", "origin": "Mumbai", "destination": "Pune", "mode": "train", "is_active": True},
+        {"id": "r3", "origin": "Chennai", "destination": "Bengaluru", "mode": "bus", "is_active": True},
+    ]
+    service = _service(routes, [], [])
+    trains = service.list_routes(mode="train")
+    assert len(trains) == 1
+    assert trains[0].id == "r2"
+
+    buses = service.list_routes(mode="bus")
+    assert len(buses) == 2
+    assert {b.id for b in buses} == {"r1", "r3"}
+
+
+def test_list_routes_sort_alphabetical():
+    routes = [
+        {"id": "r1", "origin": "Mumbai", "destination": "Pune", "mode": "bus", "is_active": True},
+        {"id": "r2", "origin": "Agra", "destination": "Delhi", "mode": "bus", "is_active": True},
+    ]
+    service = _service(routes, [], [])
+    alpha = service.list_routes(sort="alphabetical")
+    assert [r.origin for r in alpha] == ["Agra", "Mumbai"]
+

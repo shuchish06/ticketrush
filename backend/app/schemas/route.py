@@ -8,3 +8,5 @@ class PopularRoute(BaseModel):
     distance_km: int
     mode: str
     booking_count: int
+    trip_count: int = 0
+

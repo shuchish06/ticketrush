@@ -8,6 +8,7 @@ import PageContainer from '../components/layout/PageContainer';
 import Button from '../components/common/Button';
 import ErrorMessage from '../components/common/ErrorMessage';
 import { useAuth } from '../hooks/useAuth';
+import { useToast } from '../context/ToastContext';
 import YatraGoLogo from '../components/brand/YatraGoLogo';
 import '../styles/auth.css';
 
@@ -26,6 +27,7 @@ const fieldStyle = {
 
 export default function LoginPage() {
   const { user, profile, login } = useAuth();
+  const toast = useToast();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const nextPath = safeNext(searchParams.get('next'));
@@ -50,9 +52,18 @@ export default function LoginPage() {
     try {
       const me = await login(email, password);
       const fallback = me?.role === 'admin' ? '/admin' : '/';
+      toast.success({
+        title: 'Welcome back',
+        message: `Signed in as ${me?.display_name || me?.email || 'user'}.`,
+      });
       navigate(nextPath || fallback);
     } catch (err) {
-      setError(err.message || 'Login failed. Please check your credentials.');
+      const msg = err.message || 'Login failed. Please check your credentials.';
+      setError(msg);
+      toast.error({
+        title: 'Login failed',
+        message: msg,
+      });
     } finally {
       setSubmitting(false);
     }

@@ -19,10 +19,10 @@ import AdminConfirmDialog from '../../components/admin/AdminConfirmDialog';
 import DataTableCard from '../../components/admin/DataTableCard';
 import TablePaginationBar from '../../components/admin/TablePaginationBar';
 import ErrorMessage from '../../components/common/ErrorMessage';
-import Notice from '../../components/common/Notice';
 import { PAGE_SIZE } from '../../components/common/Pagination';
 import { adminService } from '../../services/adminService';
 import { useAuth } from '../../hooks/useAuth';
+import { useToast } from '../../context/ToastContext';
 import { surfaceBorderRadius } from '../../theme/surfaceRadius';
 
 const statCardSx = {
@@ -160,6 +160,7 @@ function UserStatusBadge({ isActive }) {
 
 export default function UsersPage() {
   const { profile } = useAuth();
+  const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const q = searchParams.get('q') || '';
@@ -170,7 +171,6 @@ export default function UsersPage() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
   const [rowError, setRowError] = useState('');
   const [busyId, setBusyId] = useState('');
   const [pendingRole, setPendingRole] = useState(null);
@@ -212,15 +212,26 @@ export default function UsersPage() {
 
   const changeRole = async (user, targetRole) => {
     if (targetRole === user.role) return;
+    const previousRole = user.role;
     setBusyId(user.uid);
     setRowError('');
-    setNotice('');
     try {
       await adminService.setUserRole(user.uid, targetRole);
-      setNotice(`${user.email || user.uid} is now ${targetRole}.`);
+      toast.success({
+        title: 'Role updated',
+        message: `${user.email || user.uid} is now ${targetRole === 'admin' ? 'an admin' : 'a passenger'}.`,
+        action: {
+          label: 'Undo',
+          onClick: () => changeRole(user, previousRole),
+        },
+      });
       await load();
     } catch (err) {
       setRowError(err.message || 'Could not change that role.');
+      toast.error({
+        title: 'Role update failed',
+        message: err.message || 'Could not change that role.',
+      });
     } finally {
       setBusyId('');
     }
@@ -229,13 +240,24 @@ export default function UsersPage() {
   const toggleStatus = async (user) => {
     setBusyId(user.uid);
     setRowError('');
-    setNotice('');
+    const willBeDisabled = user.is_active;
     try {
       await adminService.setUserStatus(user.uid, !user.is_active);
-      setNotice(`${user.email || user.uid} is now ${user.is_active ? 'disabled' : 'active'}.`);
+      toast.success({
+        title: willBeDisabled ? 'Account disabled' : 'Account enabled',
+        message: `${user.email || user.uid} is now ${willBeDisabled ? 'disabled' : 'active'}.`,
+        action: {
+          label: 'Undo',
+          onClick: () => toggleStatus({ ...user, is_active: !user.is_active }),
+        },
+      });
       await load();
     } catch (err) {
       setRowError(err.message || 'Could not update that account.');
+      toast.error({
+        title: 'Status update failed',
+        message: err.message || 'Could not update that account.',
+      });
     } finally {
       setBusyId('');
     }
@@ -428,7 +450,6 @@ export default function UsersPage() {
         })}
       </Stack>
 
-      <Notice message={notice} />
       {rowError && <ErrorMessage message={rowError} />}
       {error && <ErrorMessage message={error} onRetry={load} />}
 

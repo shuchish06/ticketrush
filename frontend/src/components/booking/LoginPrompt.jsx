@@ -4,9 +4,11 @@ import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
 import ErrorMessage from '../common/ErrorMessage';
 import { useAuth } from '../../hooks/useAuth';
+import { useToast } from '../../context/ToastContext';
 
 export default function LoginPrompt({ open, onClose }) {
   const { login, signup } = useAuth();
+  const toast = useToast();
   const [mode, setMode] = useState('login');
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
@@ -69,9 +71,17 @@ export default function LoginPrompt({ open, onClose }) {
     try {
       await login(email, password);
       setPassword('');
+      toast.success({
+        title: 'Logged in',
+        message: 'You can now proceed with your booking.',
+      });
       onCloseRef.current();
     } catch (err) {
       setError(err.message || 'Login failed. Please check your credentials.');
+      toast.error({
+        title: 'Login failed',
+        message: err.message || 'Please check your credentials.',
+      });
     } finally {
       setSubmitting(false);
     }
@@ -89,22 +99,42 @@ export default function LoginPrompt({ open, onClose }) {
           type: 'info',
           message: result.message || 'User already exists, please log in to your account.',
         });
+        toast.info({
+          title: 'Account exists',
+          message: 'User already exists, please log in to your account.',
+        });
       } else if (result.status === 'unverified') {
         setNotice({
           type: 'warning',
           message: result.message || 'Confirmation email already sent, please check your inbox.',
         });
+        toast.warning({
+          title: 'Check your email',
+          message: `Confirmation email already sent to ${email}.`,
+        });
       } else if (result.session) {
         setPassword('');
+        toast.success({
+          title: 'Account ready',
+          message: 'Welcome! You can now complete your booking.',
+        });
         onCloseRef.current();
       } else {
         setNotice({
           type: 'success',
           message: result.message || 'Check your email to confirm your account.',
         });
+        toast.info({
+          title: 'Check your email',
+          message: `We sent a confirmation link to ${email}.`,
+        });
       }
     } catch (err) {
       setError(err.message || 'Signup failed. Please try again.');
+      toast.error({
+        title: 'Signup failed',
+        message: err.message || 'Signup failed. Please try again.',
+      });
     } finally {
       setSubmitting(false);
     }

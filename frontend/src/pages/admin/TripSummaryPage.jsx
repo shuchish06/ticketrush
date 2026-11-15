@@ -26,10 +26,10 @@ import {
   tableRowHoverSx,
 } from '../../components/admin/adminTableStyles';
 import ErrorMessage from '../../components/common/ErrorMessage';
-import Notice from '../../components/common/Notice';
 import { PAGE_SIZE } from '../../components/common/Pagination';
 import { adminService } from '../../services/adminService';
 import { tripService } from '../../services/tripService';
+import { useToast } from '../../context/ToastContext';
 import { toDateTimeLocal, toIso } from '../../utils/format';
 import { formatRupee, modeLabel } from '../../utils/bookingUi';
 import { surfaceBorderRadius } from '../../theme/surfaceRadius';
@@ -60,6 +60,7 @@ const inputFieldSx = {
 export default function TripSummaryPage() {
   const { tripId } = useParams();
   const navigate = useNavigate();
+  const toast = useToast();
   const location = useLocation();
   const passed = location.state?.trip?.id === tripId ? location.state.trip : null;
 
@@ -69,7 +70,6 @@ export default function TripSummaryPage() {
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -138,7 +138,6 @@ export default function TripSummaryPage() {
   const save = async (event) => {
     event.preventDefault();
     setFormError('');
-    setNotice('');
 
     const nextDeparture = toIso(departure);
     const nextArrival = toIso(arrival);
@@ -172,9 +171,16 @@ export default function TripSummaryPage() {
       setArrival(arr);
       setPrice(pr);
       setSavedValues({ departure: dep, arrival: arr, price: pr });
-      setNotice('Trip updated. Existing booking totals were not changed.');
+      toast.success({
+        title: 'Trip updated',
+        message: 'Trip details updated. Existing booking totals were not changed.',
+      });
     } catch (err) {
       setFormError(err.message || 'Could not update this trip.');
+      toast.error({
+        title: 'Update failed',
+        message: err.message || 'Could not update this trip.',
+      });
     } finally {
       setSaving(false);
     }
@@ -186,12 +192,15 @@ export default function TripSummaryPage() {
     try {
       const result = await adminService.cancelTrip(tripId);
       setTrip((current) => (current ? { ...current, status: result.status } : { id: tripId, status: result.status }));
-      setNotice(`Trip cancelled. ${result.bookings_cancelled} booking(s) were cancelled.`);
+      toast.warning({
+        title: 'Trip cancelled',
+        message: `${result.bookings_cancelled} booking(s) were cancelled.`,
+      });
       setConfirmCancelOpen(false);
       await load();
     } catch (err) {
       setConfirmCancelOpen(false);
-      setBlocked({
+      toast.error({
         title: 'This trip cannot be cancelled',
         message: err.message || 'Could not cancel this trip.',
       });
@@ -315,7 +324,6 @@ export default function TripSummaryPage() {
         </Stack>
       </Box>
 
-      <Notice message={notice} />
       {error && <ErrorMessage message={error} onRetry={load} />}
 
       {loading && !summary && (

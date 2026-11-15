@@ -306,17 +306,46 @@
 .seat-grid {
   flex: 0 0 auto;
   display: grid;
-  grid-template-columns: repeat(var(--seat-columns, 10), 52px);
-  grid-template-rows: 44px 44px 20px 44px 44px;
   gap: 8px;
   padding: 14px 16px 14px 12px;
 }
 
 .aisle {
-  grid-row: 3;
   grid-column: 1 / -1;
   align-self: center;
   border-top: 1.5px dashed var(--color-border);
+}
+
+.coach-map {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.coach-map__group {
+  border: 1px solid var(--mint-200);
+  border-radius: 14px;
+  padding: 12px;
+  background: var(--color-bg);
+}
+
+.coach-map__label {
+  margin: 0 0 0.65rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.coach-map__seats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.coach-map__seats .seat {
+  width: 52px;
+  height: 44px;
+  border-radius: 10px;
 }
 
 .seat {

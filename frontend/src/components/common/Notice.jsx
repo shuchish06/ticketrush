@@ -1,21 +1,20 @@
-import React from 'react';
+import { useEffect } from 'react';
+import { useToast } from '../../context/ToastContext';
 
+/**
+ * Legacy Notice wrapper: automatically delegates to floating toast notification
+ * so nothing pushes the layout down.
+ */
 export default function Notice({ message }) {
-  if (!message) return null;
-  return (
-    <div
-      role="status"
-      style={{
-        backgroundColor: '#E8F5E9',
-        border: '1px solid #388E3C',
-        borderRadius: '4px',
-        color: '#1B5E20',
-        padding: '0.75rem 1rem',
-        fontSize: '0.9rem',
-        marginBottom: '1rem',
-      }}
-    >
-      {message}
-    </div>
-  );
+  const toast = useToast();
+
+  useEffect(() => {
+    if (message) {
+      toast.success({ title: 'Notice', message });
+    }
+    // Intentionally depend on message only; toast API is stable.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [message]);
+
+  return null;
 }

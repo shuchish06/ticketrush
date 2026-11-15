@@ -30,9 +30,9 @@ import {
   tableRowHoverSx,
 } from '../../components/admin/adminTableStyles';
 import ErrorMessage from '../../components/common/ErrorMessage';
-import Notice from '../../components/common/Notice';
 import { PAGE_SIZE } from '../../components/common/Pagination';
 import { adminService } from '../../services/adminService';
+import { useToast } from '../../context/ToastContext';
 import { formatDepartureParts } from '../../utils/format';
 import { formatRupee, modeLabel } from '../../utils/bookingUi';
 import { surfaceBorderRadius } from '../../theme/surfaceRadius';
@@ -67,11 +67,11 @@ const statCardSx = {
 export default function TripsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
+  const toast = useToast();
   const [data, setData] = useState(null);
   const [routes, setRoutes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
   const [pending, setPending] = useState(null);
   const [removing, setRemoving] = useState(false);
   const [blocked, setBlocked] = useState(null);
@@ -137,18 +137,19 @@ export default function TripsPage() {
     if (!pending) return;
     setRemoving(true);
     setError('');
-    setNotice('');
+    const target = pending;
     try {
-      const result = await adminService.deleteTrip(pending.id);
+      const result = await adminService.deleteTrip(target.id);
       setPending(null);
-      setNotice(
-        `Trip removed. ${result.bookings_removed} booking${result.bookings_removed === 1 ? '' : 's'} removed with it.`,
-      );
+      toast.success({
+        title: 'Trip removed',
+        message: `${target.origin} → ${target.destination} was deleted. ${result.bookings_removed} booking(s) removed.`,
+      });
       await load();
     } catch (err) {
-      const name = pending ? `${pending.origin} → ${pending.destination}` : 'This trip';
+      const name = target ? `${target.origin} → ${target.destination}` : 'This trip';
       setPending(null);
-      setBlocked({
+      toast.error({
         title: 'This trip cannot be removed',
         message: `${name} cannot be removed. ${err.message || 'Try again.'}`,
       });
@@ -415,7 +416,6 @@ export default function TripsPage() {
         })}
       </Stack>
 
-      <Notice message={notice} />
       {error && <ErrorMessage message={error} onRetry={load} />}
 
       {loading && (

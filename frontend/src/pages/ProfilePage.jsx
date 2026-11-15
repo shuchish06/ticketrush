@@ -2,9 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Navbar from '../components/layout/Navbar';
 import ErrorMessage from '../components/common/ErrorMessage';
-import Notice from '../components/common/Notice';
 import LoadingBlock from '../components/common/LoadingBlock';
 import { useAuth } from '../hooks/useAuth';
+import { useToast } from '../context/ToastContext';
 import { userService } from '../services/userService';
 import '../styles/profile.css';
 
@@ -40,6 +40,7 @@ function TickIcon() {
 
 export default function ProfilePage() {
   const { profile, loading, refreshProfile, logout } = useAuth();
+  const toast = useToast();
   const navigate = useNavigate();
   const nameRef = useRef(null);
   const phoneRef = useRef(null);
@@ -49,7 +50,6 @@ export default function ProfilePage() {
   const [savingField, setSavingField] = useState(null);
   const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
 
   useEffect(() => {
     if (editing === 'name') return;
@@ -65,7 +65,6 @@ export default function ProfilePage() {
 
   const beginEdit = (field) => {
     setError('');
-    setNotice('');
     if (field === 'name') {
       setPhone(profile?.phone || '');
       setEditing('name');
@@ -79,7 +78,6 @@ export default function ProfilePage() {
 
   const saveField = async (field) => {
     setError('');
-    setNotice('');
     const payload = {};
     if (field === 'name') {
       const nextName = displayName.trim();
@@ -97,13 +95,19 @@ export default function ProfilePage() {
       await userService.updateProfile(payload);
       await refreshProfile();
       setEditing(null);
-      setNotice('Profile saved.');
+      toast.success({
+        title: 'Profile saved',
+        message: 'Your personal information has been updated.',
+      });
     } catch (err) {
-      if (err.fields?.length) {
-        setError(err.fields.map((item) => item.message).join(' '));
-      } else {
-        setError(err.message || 'Could not save your profile.');
-      }
+      const msg = err.fields?.length
+        ? err.fields.map((item) => item.message).join(' ')
+        : err.message || 'Could not save your profile.';
+      setError(msg);
+      toast.error({
+        title: 'Could not save profile',
+        message: msg,
+      });
     } finally {
       setSavingField(null);
     }
@@ -153,7 +157,6 @@ export default function ProfilePage() {
           <LoadingBlock active={loading && !profile} />
           {profile && (
             <div className="profile-stack">
-              <Notice message={notice} />
               <ErrorMessage message={error} />
               <section className="profile-card">
                 <label htmlFor="profile-name">Name</label>

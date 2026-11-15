@@ -30,9 +30,9 @@ import {
   tableRowHoverSx,
 } from '../../components/admin/adminTableStyles';
 import ErrorMessage from '../../components/common/ErrorMessage';
-import Notice from '../../components/common/Notice';
 import { PAGE_SIZE } from '../../components/common/Pagination';
 import { adminService } from '../../services/adminService';
+import { useToast } from '../../context/ToastContext';
 import { modeLabel } from '../../utils/bookingUi';
 import { surfaceBorderRadius } from '../../theme/surfaceRadius';
 
@@ -110,11 +110,11 @@ function formatEstTime(km, mode) {
 
 export default function RoutesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const toast = useToast();
   const page = Math.max(1, Number(searchParams.get('page') || '1'));
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
   const [locations, setLocations] = useState([]);
   const [locationsError, setLocationsError] = useState('');
   const [locationForm, setLocationForm] = useState({ name: '', kind: 'city', code: '' });
@@ -180,7 +180,6 @@ export default function RoutesPage() {
   const addLocation = async (event) => {
     event.preventDefault();
     setLocationError('');
-    setNotice('');
     setSaving(true);
     try {
       await adminService.createLocation({
@@ -189,10 +188,17 @@ export default function RoutesPage() {
         code: locationForm.code.trim() || null,
       });
       setLocationForm({ name: '', kind: 'city', code: '' });
-      setNotice('Location added.');
+      toast.success({
+        title: 'Location added',
+        message: `${locationForm.name.trim()} is now available.`,
+      });
       await loadLocations();
     } catch (err) {
       setLocationError(err.message || 'Could not add that location.');
+      toast.error({
+        title: 'Could not add location',
+        message: err.message || 'Could not add that location.',
+      });
     } finally {
       setSaving(false);
     }
@@ -201,7 +207,6 @@ export default function RoutesPage() {
   const saveRoute = async (event) => {
     event.preventDefault();
     setRouteError('');
-    setNotice('');
     const body = {
       origin: routeForm.origin.trim(),
       destination: routeForm.destination.trim(),
@@ -214,10 +219,17 @@ export default function RoutesPage() {
       else await adminService.createRoute(body);
       setRouteForm(EMPTY_ROUTE);
       setEditingId(null);
-      setNotice(editingId ? 'Route updated.' : 'Route added.');
+      toast.success({
+        title: editingId ? 'Route updated' : 'Route added',
+        message: `${body.origin} → ${body.destination} (${body.distance_km} km) saved.`,
+      });
       await load();
     } catch (err) {
       setRouteError(err.message || 'Could not save the route.');
+      toast.error({
+        title: 'Could not save route',
+        message: err.message || 'Could not save the route.',
+      });
     } finally {
       setSaving(false);
     }
@@ -227,13 +239,17 @@ export default function RoutesPage() {
     if (!pending) return;
     setDeactivateError('');
     setSaving(true);
+    const target = pending;
     try {
-      await adminService.deactivateRoute(pending.id);
+      await adminService.deactivateRoute(target.id);
       setPending(null);
-      setNotice('Route deactivated.');
+      toast.warning({
+        title: 'Route deactivated',
+        message: `${target.origin} → ${target.destination} has been deactivated.`,
+      });
       await load();
     } catch (err) {
-      const name = pending ? `${pending.origin} → ${pending.destination}` : 'This route';
+      const name = target ? `${target.origin} → ${target.destination}` : 'This route';
       setPending(null);
       setBlocked({
         title: 'This route cannot be deactivated',
@@ -246,11 +262,13 @@ export default function RoutesPage() {
 
   const activate = async (route) => {
     setDeactivateError('');
-    setNotice('');
     setSaving(true);
     try {
       await adminService.activateRoute(route.id);
-      setNotice(`${route.origin} → ${route.destination} is active again.`);
+      toast.success({
+        title: 'Route activated',
+        message: `${route.origin} → ${route.destination} is active again.`,
+      });
       await load();
     } catch (err) {
       setBlocked({
@@ -290,7 +308,6 @@ export default function RoutesPage() {
 
   const removeSelected = async () => {
     setDeactivateError('');
-    setNotice('');
     setSaving(true);
     try {
       const result = await adminService.deleteRoutes(selected.map((route) => route.id));
@@ -314,7 +331,10 @@ export default function RoutesPage() {
           message: `${reasons}${done}`,
         });
       } else {
-        setNotice(`Deleted ${deletedCount} ${deletedCount === 1 ? 'route' : 'routes'}.`);
+        toast.success({
+          title: 'Routes deleted',
+          message: `Deleted ${deletedCount} ${deletedCount === 1 ? 'route' : 'routes'}.`,
+        });
       }
       await load();
     } catch (err) {
@@ -363,7 +383,6 @@ export default function RoutesPage() {
         </Typography>
       </Box>
 
-      <Notice message={notice} />
       {deactivateError && <ErrorMessage message={deactivateError} />}
 
       {/* TOP SECTION: Adjacent 2-Column Responsive Card Grid */}

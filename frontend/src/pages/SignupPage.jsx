@@ -7,6 +7,7 @@ import PageContainer from '../components/layout/PageContainer';
 import Button from '../components/common/Button';
 import ErrorMessage from '../components/common/ErrorMessage';
 import { useAuth } from '../hooks/useAuth';
+import { useToast } from '../context/ToastContext';
 import YatraGoLogo from '../components/brand/YatraGoLogo';
 import '../styles/auth.css';
 
@@ -60,6 +61,7 @@ const noticeBoxStyle = (type) => {
 
 export default function SignupPage() {
   const { signup } = useAuth();
+  const toast = useToast();
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -83,11 +85,30 @@ export default function SignupPage() {
           message: result.message || 'User already exists, please log in to your account.',
           linkToLogin: true,
         });
+        toast.info({
+          title: 'Account exists',
+          message: 'An account already exists for this email. Please log in.',
+        });
       } else if (result.status === 'unverified') {
         setNotice({
           type: 'warning',
           message: result.message || 'Confirmation email already sent, please check your inbox.',
           linkToLogin: false,
+        });
+        toast.warning({
+          title: 'Check your email',
+          message: `Confirmation already sent to ${email}.`,
+          action: {
+            label: 'Resend',
+            onClick: () => {
+              signup(email, password, displayName).then(() => {
+                toast.info({
+                  title: 'Confirmation resent',
+                  message: `Sent a new link to ${email}.`,
+                });
+              });
+            },
+          },
         });
       } else if (result.status === 'created') {
         setNotice({
@@ -95,9 +116,28 @@ export default function SignupPage() {
           message: result.message || 'Check your email to confirm your account.',
           linkToLogin: false,
         });
+        toast.info({
+          title: 'Check your email',
+          message: `We sent a confirmation link to ${email}.`,
+          action: {
+            label: 'Resend',
+            onClick: () => {
+              signup(email, password, displayName).then(() => {
+                toast.info({
+                  title: 'Confirmation resent',
+                  message: `Sent a new link to ${email}.`,
+                });
+              });
+            },
+          },
+        });
       }
     } catch (err) {
       setError(err.message || 'Signup failed. Please try again.');
+      toast.error({
+        title: 'Signup failed',
+        message: err.message || 'Please check your information and try again.',
+      });
     } finally {
       setSubmitting(false);
     }

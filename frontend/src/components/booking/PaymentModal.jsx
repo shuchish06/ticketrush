@@ -2,6 +2,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import ErrorMessage from '../common/ErrorMessage';
+import { useToast } from '../../context/ToastContext';
 
 function rupee(amount) {
   const number = Number(amount || 0);
@@ -21,6 +22,7 @@ export default function PaymentModal({
   onConfirmPayment,
 }) {
   const navigate = useNavigate();
+  const toast = useToast();
   const [method, setMethod] = useState('upi'); // 'upi' | 'card' | 'netbanking'
   const [upiId, setUpiId] = useState('abc@sbi');
   const [cardNumber, setCardNumber] = useState('');
@@ -77,17 +79,35 @@ export default function PaymentModal({
       setPaying(false);
       setSuccess(true);
 
+      const seatList = (selected || []).sort((a, b) => Number(a) - Number(b)).join(', ');
+      toast.success({
+        title: 'Booking confirmed',
+        message: `Seats ${seatList} on ${trip?.origin} → ${trip?.destination} are booked.`,
+      });
+
       // Re-route back to the ticket page after displaying success
       window.setTimeout(() => {
         navigate(`/bookings/${created.id}`);
       }, 1600);
     } catch (err) {
       setPaying(false);
-      if (err.code === 'SEAT_ALREADY_BOOKED' || err.status === 409) {
-        setError('That seat was just taken. Please close and pick another seat.');
-      } else {
-        setError(err.message || 'Payment processing failed. Please try again.');
-      }
+      const isTaken = err.code === 'SEAT_ALREADY_BOOKED' || err.status === 409;
+      const msg = isTaken
+        ? 'That seat was just taken. Please close and pick another seat.'
+        : err.message || "Your card wasn't charged. Try again or use another method.";
+      setError(msg);
+
+      toast.error({
+        title: 'Payment failed',
+        message: msg,
+        action: {
+          label: 'Try again',
+          onClick: () => {
+            const form = document.querySelector('.payment-modal__form');
+            if (form) form.requestSubmit();
+          },
+        },
+      });
     }
   };
 

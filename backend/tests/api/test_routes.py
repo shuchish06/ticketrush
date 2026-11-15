@@ -56,3 +56,26 @@ def test_popular_routes_ignores_token(client):
         )
     assert response.status_code == 200
     assert response.json() == []
+
+
+def test_list_routes_public_endpoint(client):
+    rows = [
+        PopularRoute(
+            id="route-new",
+            origin="Lucknow",
+            destination="Delhi",
+            distance_km=550,
+            mode="bus",
+            booking_count=0,
+            trip_count=1,
+        )
+    ]
+    with patch("app.api.v1.routes.RouteService.list_routes", return_value=rows):
+        response = client.get("/api/v1/routes?mode=bus&limit=20")
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data) == 1
+    assert data[0]["origin"] == "Lucknow"
+    assert data[0]["trip_count"] == 1
+    assert data[0]["booking_count"] == 0
+

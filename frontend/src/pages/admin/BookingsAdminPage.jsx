@@ -19,9 +19,9 @@ import AdminConfirmDialog from '../../components/admin/AdminConfirmDialog';
 import DataTableCard from '../../components/admin/DataTableCard';
 import TablePaginationBar from '../../components/admin/TablePaginationBar';
 import ErrorMessage from '../../components/common/ErrorMessage';
-import Notice from '../../components/common/Notice';
 import { PAGE_SIZE } from '../../components/common/Pagination';
 import { adminService } from '../../services/adminService';
+import { useToast } from '../../context/ToastContext';
 import { formatRupee } from '../../utils/bookingUi';
 import { surfaceBorderRadius } from '../../theme/surfaceRadius';
 
@@ -192,10 +192,10 @@ function BookingStatusBadge({ status, state }) {
 
 export default function BookingsAdminPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const toast = useToast();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
   const [blocked, setBlocked] = useState(null);
   const [pending, setPending] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -250,15 +250,18 @@ export default function BookingsAdminPage() {
   const cancel = async () => {
     if (!pending) return;
     setBusy(true);
-    setNotice('');
+    const target = pending;
     try {
-      await adminService.cancelBooking(pending.id);
+      await adminService.cancelBooking(target.id);
       setPending(null);
-      setNotice('Booking cancelled for the passenger.');
+      toast.success({
+        title: 'Booking cancelled',
+        message: `Booking cancelled on ${target.origin} → ${target.destination}.`,
+      });
       await load();
     } catch (err) {
       setPending(null);
-      setBlocked({
+      toast.error({
         title: 'This booking cannot be cancelled',
         message: err.message || 'Could not cancel that booking.',
       });
@@ -521,7 +524,6 @@ export default function BookingsAdminPage() {
         })}
       </Stack>
 
-      <Notice message={notice} />
       {error && <ErrorMessage message={error} onRetry={load} />}
 
       {loading && (

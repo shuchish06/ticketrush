@@ -1,25 +1,20 @@
-import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useMemo, useState } from 'react';
 import ErrorMessage from '../common/ErrorMessage';
 import EmptyState from '../common/EmptyState';
 import LoadingBlock from '../common/LoadingBlock';
 import { useAuth } from '../../hooks/useAuth';
 import { useLiveSeats } from '../../hooks/useLiveSeats';
 import { bookingService } from '../../services/bookingService';
+import {
+  compareSeatNumbers,
+  resolveSeatLayout,
+  seatGridTemplate,
+  seatPlace,
+} from '../../utils/seats';
 import LoginPrompt from './LoginPrompt';
 import PaymentModal from './PaymentModal';
 
 const MAX_SEATS = 6;
-const SEAT_ROWS = [1, 2, 4, 5];
-
-function seatPlace(seatNumber) {
-  const n = Number(seatNumber);
-  if (!Number.isInteger(n) || n < 1) return null;
-  return {
-    gridColumn: Math.floor((n - 1) / 4) + 1,
-    gridRow: SEAT_ROWS[(n - 1) % 4],
-  };
-}
 
 function rupee(amount) {
   const number = Number(amount || 0);
@@ -42,16 +37,35 @@ function whenLabel(value) {
   return `${day}, ${time}`;
 }
 
+function SeatButton({ seat, selected, onToggle }) {
+  const isSelected = selected.includes(seat.seat_number);
+  const isBooked = seat.status !== 'free';
+  const face = isBooked ? 'is-booked' : isSelected ? 'is-selected' : '';
+  return (
+    <button
+      type="button"
+      className={`seat seat-face ${face}`}
+      disabled={isBooked}
+      aria-pressed={isSelected}
+      aria-label={isBooked ? `Seat ${seat.seat_number}, booked` : `Seat ${seat.seat_number}`}
+      onClick={() => onToggle(seat)}
+    >
+      {seat.seat_number}
+    </button>
+  );
+}
+
 export default function SeatPicker({ trip }) {
   const { seats, loading, error, refresh } = useLiveSeats(trip.id);
   const { user } = useAuth();
-  const navigate = useNavigate();
   const [selected, setSelected] = useState([]);
   const [limitMessage, setLimitMessage] = useState('');
   const [bookError, setBookError] = useState('');
-  const [submitting, setSubmitting] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
+
+  const layout = useMemo(() => resolveSeatLayout(seats), [seats]);
+  const gridTemplate = useMemo(() => seatGridTemplate(layout), [layout]);
 
   useEffect(() => {
     setSelected((current) =>
@@ -111,20 +125,18 @@ export default function SeatPicker({ trip }) {
   const price = Number(trip.price || 0);
   const total = price * selected.length;
   const mode = trip.mode || 'bus';
-  const selectedSorted = [...selected].sort((a, b) => Number(a) - Number(b));
+  const selectedSorted = [...selected].sort(compareSeatNumbers);
   const seatWord = selected.length === 1 ? 'seat' : 'seats';
-  const columnCount = seats.reduce((max, seat) => {
-    const place = seatPlace(seat.seat_number);
-    return place ? Math.max(max, place.gridColumn) : max;
-  }, 10);
+  const frontHint =
+    layout.kind === 'coaches'
+      ? 'Pick seats by coach. Booked seats stay locked.'
+      : `The ${mode} faces left. Row 1 is nearest the front.`;
 
   return (
     <div className="trip-book">
       <section className="trip-card trip-seats">
         <h2>Choose your seats</h2>
-        <p className="trip-seats__note">
-          The {mode} faces left. Seat 1 is nearest the front.
-        </p>
+        <p className="trip-seats__note">{frontHint}</p>
         <div className="trip-legend">
           <span>
             <i className="seat-face" /> Available
@@ -141,17 +153,45 @@ export default function SeatPicker({ trip }) {
         {!loading && !error && seats.length === 0 && (
           <EmptyState message="This trip has no seats yet." />
         )}
-        {!loading && seats.length > 0 && (
-          <div className="bus">
-              <div className="bus-cab">
-                <span className="bus-wheel" aria-hidden="true" />
-                <span className="bus-front">Front</span>
+        {!loading && seats.length > 0 && layout.kind === 'coaches' && (
+          <div className="coach-map">
+            {layout.groups.map((group) => (
+              <div key={group.label} className="coach-map__group">
+                <h3 className="coach-map__label">{group.label}</h3>
+                <div className="coach-map__seats">
+                  {group.items.map((seat) => (
+                    <SeatButton
+                      key={seat.seat_number}
+                      seat={seat}
+                      selected={selected}
+                      onToggle={toggle}
+                    />
+                  ))}
+                </div>
               </div>
-              <div className="bus-scroll">
-              <div className="seat-grid" style={{ '--seat-columns': columnCount }}>
-                <div className="aisle" />
+            ))}
+          </div>
+        )}
+        {!loading && seats.length > 0 && gridTemplate && (
+          <div className="bus">
+            <div className="bus-cab">
+              <span className="bus-wheel" aria-hidden="true" />
+              <span className="bus-front">Front</span>
+            </div>
+            <div className="bus-scroll">
+              <div
+                className="seat-grid"
+                style={{
+                  gridTemplateColumns: gridTemplate.gridTemplateColumns,
+                  gridTemplateRows: gridTemplate.gridTemplateRows,
+                }}
+              >
+                <div
+                  className="aisle"
+                  style={{ gridRow: gridTemplate.aisleRow, gridColumn: '1 / -1' }}
+                />
                 {seats.map((seat) => {
-                  const place = seatPlace(seat.seat_number);
+                  const place = seatPlace(seat.seat_number, layout);
                   if (!place) return null;
                   const isSelected = selected.includes(seat.seat_number);
                   const isBooked = seat.status !== 'free';
@@ -174,8 +214,8 @@ export default function SeatPicker({ trip }) {
                   );
                 })}
               </div>
-              </div>
             </div>
+          </div>
         )}
         {limitMessage && <p className="trip-limit">{limitMessage}</p>}
       </section>
