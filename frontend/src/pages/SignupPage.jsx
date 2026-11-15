@@ -103,7 +103,15 @@ export default function SignupPage() {
   return (
     <>
       <Navbar />
-      <main className="auth-page" style={{ flex: 1 }}>
+      <main
+        className="auth-page"
+        style={{
+          flex: 1,
+          backgroundColor: '#f6fbf9',
+          backgroundImage: 'linear-gradient(180deg, #c7efe8 0%, #dff4ef 22%, #f6fbf9 58%)',
+          backgroundAttachment: 'fixed',
+        }}
+      >
         <img className="auth-page__deer" src="/login/barasingha.svg" alt="" />
         <div className="auth-page__content">
         <PageContainer>

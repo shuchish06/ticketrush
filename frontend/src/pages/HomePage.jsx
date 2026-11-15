@@ -26,9 +26,6 @@ import {
   amountsForProgress,
   applyHeroAmounts,
   installHeroVehicles,
-  modeForProgress,
-  scrollHeroTo,
-  scrollProgress,
 } from '../components/home/heroVehicles';
 import LocationInput from '../components/common/LocationInput';
 import ErrorMessage from '../components/common/ErrorMessage';
@@ -358,205 +355,117 @@ export default function HomePage() {
     }
   };
 
-  const heroMode = mode === 'bus' || mode === 'train' ? mode : 'all';
-  const heroModeRef = useRef(heroMode);
-  const animateHeroRef = useRef(() => {});
-  const heroReadyRef = useRef(false);
-  const fromScrollerRef = useRef(false);
-  heroModeRef.current = heroMode;
+  // The headline cycles its own mode independently of vehicle position.
+  // Sequence: all → bus → all → train → all → …  every HEADLINE_MS milliseconds.
+  const HEADLINE_CYCLE = ['all', 'bus', 'all', 'train'];
+  const HEADLINE_MS = 4500;
+  const [headlineMode, setHeadlineMode] = useState('all');
+
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+    let idx = 0;
+    const id = setInterval(() => {
+      idx = (idx + 1) % HEADLINE_CYCLE.length;
+      setHeadlineMode(HEADLINE_CYCLE[idx]);
+    }, HEADLINE_MS);
+    return () => clearInterval(id);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => installHeroVehicles(), []);
 
+  // ---------------------------------------------------------------------------
+  // Autonomous Sweep — continuous shaped-sine phase clock.
+  // One `phase` counter advances forever at a constant rate.
+  // A power-shaped sine maps phase → progress, making vehicles linger at the
+  // bus/train extremes and swing briskly through the middle.
+  // No segments, no pauses, no discrete resets — fully continuous.
+  // ---------------------------------------------------------------------------
   useLayoutEffect(() => {
     const scroller = heroScrollRef.current;
-    const hero = scroller?.closest('.home-hero');
+    const hero    = scroller?.closest('.home-hero');
     if (!scroller || !hero) return undefined;
 
-    scrollHeroTo(scroller, heroModeRef.current, 'auto');
+    // Respect reduced-motion: freeze at "all" position and return early.
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const applyStatic = (p) => {
+        applyHeroAmounts(hero, amountsForProgress(p));
+        hero.style.setProperty('--hero-shift', p.toFixed(4));
+        const max = scroller.scrollWidth - scroller.clientWidth;
+        if (max > 0) scroller.scrollLeft = p * max;
+      };
+      applyStatic(0.5);
+      return undefined;
+    }
 
-    let frame = 0;
-    const sync = () => {
-      const progress = scrollProgress(scroller);
-      applyHeroAmounts(hero, amountsForProgress(progress));
-      hero.style.setProperty('--hero-shift', progress.toFixed(4));
-    };
-    const onScroll = () => {
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        sync();
-      });
-    };
-    const commitMode = () => {
-      const nearest = modeForProgress(scrollProgress(scroller));
-      setMode((current) => {
-        const currentMode = current === 'bus' || current === 'train' ? current : 'all';
-        const next = nearest === currentMode ? current : nearest === 'all' ? '' : nearest;
-        fromScrollerRef.current = next !== current;
-        return next;
-      });
-    };
-    const onScrollEnd = () => {
-      if (gliding) return;
-      commitMode();
-    };
-    const onResize = () => scrollHeroTo(scroller, heroModeRef.current, 'auto');
+    // ── Constants ──────────────────────────────────────────────────────────
+    // Total duration for one full back-and-forth cycle (bus → train → bus).
+    const CYCLE_MS = 12000;
+    // Power exponent that controls dwell at extremes.
+    // < 1 flattens the sine near ±1, making the vehicles linger longer at
+    // bus/train peaks and travel briskly through the middle.
+    const DWELL_POWER = 0.55;
+    // Delay before the loop starts on mount so the page feels settled first.
+    const STARTUP_DELAY_MS = 900;
 
-    let snapTimer = 0;
-    let glide = 0;
-    let gliding = false;
-    let pointerId = null;
-    let originX = 0;
-    let originY = 0;
-    let originLeft = 0;
-    let axis = null;
-    let wheelAxis = null;
+    // ── State ──────────────────────────────────────────────────────────────
+    let phase    = 0.25;   // start at 0.25 → sin(0.25·2π)=1 → progress=1→bus
+    let lastTime = null;
+    let frame    = 0;
+    let started  = false;
+    let startAt  = performance.now() + STARTUP_DELAY_MS;
 
-    const stopLeft = (index) => {
-      const width = scroller.clientWidth || 1;
-      return Math.max(0, Math.min(2, index)) * width;
+    // ── Core math ──────────────────────────────────────────────────────────
+    // Maps a [0,1) phase to a [0,1] progress value using a shaped sine.
+    // sin(phase · 2π) cycles −1 → +1 → −1. We bias toward the extremes with
+    // a power curve, then rescale to [0,1].
+    const phaseToProgress = (ph) => {
+      const raw    = Math.sin(ph * 2 * Math.PI);           // −1 … +1
+      const shaped = Math.sign(raw) * Math.abs(raw) ** DWELL_POWER; // squish toward ±1
+      return (shaped + 1) / 2;                             // → 0 … 1
     };
 
-    const glideTo = (left) => {
-      if (glide) cancelAnimationFrame(glide);
-      const from = scroller.scrollLeft;
-      const dist = left - from;
-      if (Math.abs(dist) < 1) {
-        scroller.scrollLeft = left;
-        sync();
-        glide = 0;
-        gliding = false;
-        commitMode();
+    // ── Write to DOM ───────────────────────────────────────────────────────
+    const applyProgress = (p) => {
+      applyHeroAmounts(hero, amountsForProgress(p));
+      hero.style.setProperty('--hero-shift', p.toFixed(4));
+      const max = scroller.scrollWidth - scroller.clientWidth;
+      if (max > 0) scroller.scrollLeft = p * max;
+    };
+
+    // ── rAF tick ───────────────────────────────────────────────────────────
+    const tick = (now) => {
+      frame = requestAnimationFrame(tick);
+
+      // Honour the startup delay so the hero looks settled on load.
+      if (now < startAt) {
+        applyProgress(phaseToProgress(phase));
         return;
       }
-      const duration = Math.min(560, Math.max(340, (Math.abs(dist) / (scroller.clientWidth || 1)) * 460));
-      const start = performance.now();
-      gliding = true;
-      const tick = (now) => {
-        const t = Math.min(1, (now - start) / duration);
-        const eased = 1 - (1 - t) ** 3;
-        scroller.scrollLeft = from + dist * eased;
-        sync();
-        if (t < 1) glide = requestAnimationFrame(tick);
-        else {
-          glide = 0;
-          gliding = false;
-          scroller.scrollLeft = left;
-          sync();
-          commitMode();
-        }
-      };
-      glide = requestAnimationFrame(tick);
-    };
 
-    const settle = () => {
-      const width = scroller.clientWidth || 1;
-      const index = Math.round(scroller.scrollLeft / width);
-      glideTo(stopLeft(index));
-    };
-
-    animateHeroRef.current = (nextMode) => {
-      const max = scroller.scrollWidth - scroller.clientWidth;
-      const stop = nextMode === 'bus' ? 0 : nextMode === 'train' ? 1 : 0.5;
-      glideTo(max * stop);
-    };
-
-    const onWheel = (event) => {
-      const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? scroller.clientWidth : 1;
-      const deltaX = (event.shiftKey ? event.deltaY : event.deltaX) * scale;
-      const deltaY = (event.shiftKey ? event.deltaX : event.deltaY) * scale;
-      if (!wheelAxis) {
-        if (Math.abs(deltaX) < 1 && Math.abs(deltaY) < 1) return;
-        wheelAxis = Math.abs(deltaX) > Math.abs(deltaY) ? 'x' : 'y';
+      if (!started) {
+        started  = true;
+        lastTime = now;
       }
-      window.clearTimeout(snapTimer);
-      snapTimer = window.setTimeout(() => {
-        const sliding = wheelAxis === 'x';
-        wheelAxis = null;
-        if (sliding) settle();
-      }, 140);
-      if (wheelAxis !== 'x') return;
-      if (glide) cancelAnimationFrame(glide);
-      glide = 0;
-      gliding = false;
-      scroller.scrollLeft += deltaX;
-      sync();
-      event.preventDefault();
+
+      const dt = Math.min(now - lastTime, 50); // clamp for tab-hidden catch-up
+      lastTime = now;
+
+      phase = (phase + dt / CYCLE_MS) % 1;
+      applyProgress(phaseToProgress(phase));
     };
 
-    const onPointerDown = (event) => {
-      if (event.button !== 0) return;
-      if (event.target.closest('a, button, input, textarea, select')) return;
-      if (glide) cancelAnimationFrame(glide);
-      glide = 0;
-      gliding = false;
-      window.clearTimeout(snapTimer);
-      pointerId = event.pointerId;
-      originX = event.clientX;
-      originY = event.clientY;
-      originLeft = scroller.scrollLeft;
-      axis = null;
-    };
+    // Apply initial position immediately (no flash).
+    applyProgress(phaseToProgress(phase));
+    frame = requestAnimationFrame(tick);
 
-    const onPointerMove = (event) => {
-      if (event.pointerId !== pointerId) return;
-      const dx = event.clientX - originX;
-      const dy = event.clientY - originY;
-      if (!axis) {
-        if (Math.hypot(dx, dy) < 8) return;
-        axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
-        if (axis === 'y') {
-          pointerId = null;
-          return;
-        }
-        hero.setPointerCapture(event.pointerId);
-      }
-      scroller.scrollLeft = originLeft - dx;
-      sync();
-    };
-
-    const onPointerUp = (event) => {
-      if (event.pointerId !== pointerId) return;
-      if (axis === 'x') settle();
-      pointerId = null;
-      axis = null;
-    };
-
-    scroller.addEventListener('scroll', onScroll, { passive: true });
-    scroller.addEventListener('scrollend', onScrollEnd);
-    hero.addEventListener('wheel', onWheel, { passive: false });
-    hero.addEventListener('pointerdown', onPointerDown);
-    hero.addEventListener('pointermove', onPointerMove);
-    hero.addEventListener('pointerup', onPointerUp);
-    hero.addEventListener('pointercancel', onPointerUp);
+    const onResize = () => applyProgress(phaseToProgress(phase));
     window.addEventListener('resize', onResize);
-    sync();
+
     return () => {
-      if (frame) cancelAnimationFrame(frame);
-      if (glide) cancelAnimationFrame(glide);
-      window.clearTimeout(snapTimer);
-      scroller.removeEventListener('scroll', onScroll);
-      scroller.removeEventListener('scrollend', onScrollEnd);
-      hero.removeEventListener('wheel', onWheel);
-      hero.removeEventListener('pointerdown', onPointerDown);
-      hero.removeEventListener('pointermove', onPointerMove);
-      hero.removeEventListener('pointerup', onPointerUp);
-      hero.removeEventListener('pointercancel', onPointerUp);
+      cancelAnimationFrame(frame);
       window.removeEventListener('resize', onResize);
     };
   }, []);
-
-  useEffect(() => {
-    if (!heroReadyRef.current) {
-      heroReadyRef.current = true;
-      return;
-    }
-    if (fromScrollerRef.current) {
-      fromScrollerRef.current = false;
-      return;
-    }
-    animateHeroRef.current(heroMode);
-  }, [heroMode]);
 
   const searchRoute = (route) => {
     const nextOrigin = route.origin || '';
@@ -572,7 +481,7 @@ export default function HomePage() {
   return (
     <>
       <main ref={pageRef} className="home-page" style={{ flex: 1 }}>
-        <section className="home-hero" data-mode={heroMode}>
+        <section className="home-hero">
           <img
             className="home-hero__bg"
             src="/hero/background.png"
@@ -602,7 +511,7 @@ export default function HomePage() {
           </div>
           <div className="home-hero__foreground">
             <Navbar variant="hero" />
-            <TypingHeadline mode={heroMode} />
+            <TypingHeadline mode={headlineMode} />
           </div>
         </section>
 

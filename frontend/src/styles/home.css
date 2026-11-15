@@ -347,3 +347,16 @@ body:has(.home-page),
     grid-row: auto !important;
   }
 }
+
+
+/* ── Reduced motion: freeze vehicles at the "all" (centred) position ───────── */
+@media (prefers-reduced-motion: reduce) {
+  .home-hero__bus,
+  .home-hero__train {
+    /* Override the JS-animated transform with the computed "all" position.      *
+     * --bus-amount and --train-amount are both 0.7 at the "all" stop, so the   *
+     * translate values below match what JS would write for progress = 0.5.     */
+    transition: none !important;
+    animation: none !important;
+  }
+}

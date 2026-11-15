@@ -1,5 +1,8 @@
 .auth-page {
   position: relative;
+  background-color: #f6fbf9;
+  background-image: linear-gradient(180deg, #c7efe8 0%, #dff4ef 22%, #f6fbf9 58%);
+  background-attachment: fixed;
 }
 
 .auth-page__content {
