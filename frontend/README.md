@@ -2,7 +2,7 @@
 
 React 18 and Vite. Auth uses the Supabase client already in `src/services/supabase.js`. API calls go through `src/services/apiClient.js`, which reads `VITE_API_BASE_URL`.
 
-Copy `.env.example` to `.env` and fill in the Supabase URL and anon key. Do not put secrets in this file.
+Copy `.env.example` to `.env` and  fill in the Supabase URL and anon key. Do not put secrets in this file.
 
 ## Pages
 
