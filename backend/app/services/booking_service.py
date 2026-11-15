@@ -161,6 +161,8 @@ class BookingService:
             created_at=row["created_at"],
             origin=row.get("origin") or "",
             destination=row.get("destination") or "",
+            origin_code=row.get("origin_code") or "",
+            destination_code=row.get("destination_code") or "",
             departure_time=row.get("departure_time") or "",
             mode=row.get("mode") or "bus",
             seats=[

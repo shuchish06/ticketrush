@@ -33,6 +33,8 @@ class BookingOut(BaseModel):
     created_at: str
     origin: str
     destination: str
+    origin_code: str = ""
+    destination_code: str = ""
     departure_time: str
     mode: str
     seats: list[BookingSeatOut]

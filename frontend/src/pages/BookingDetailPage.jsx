@@ -1,28 +1,35 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link as RouterLink, useParams } from 'react-router-dom';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
-import CancelOutlinedIcon from '@mui/icons-material/CancelOutlined';
 import DirectionsBusIcon from '@mui/icons-material/DirectionsBus';
 import TrainIcon from '@mui/icons-material/Train';
+import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
-import Divider from '@mui/material/Divider';
-import List from '@mui/material/List';
-import ListItem from '@mui/material/ListItem';
 import Paper from '@mui/material/Paper';
 import Skeleton from '@mui/material/Skeleton';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import Alert from '@mui/material/Alert';
+import { QRCodeSVG } from 'qrcode.react';
 import CancelBookingDialog from '../components/booking/CancelBookingDialog';
-import StatusChip from '../components/booking/StatusChip';
 import ErrorMessage from '../components/common/ErrorMessage';
 import PassengerPageShell from '../components/layout/PassengerPageShell';
 import { bookingService } from '../services/bookingService';
-import { formatDepartureParts } from '../utils/format';
-import { formatRupee, modeLabel } from '../utils/bookingUi';
 import { surfaceBorderRadius } from '../theme/surfaceRadius';
+import {
+  boardingCode,
+  departurePhrase,
+  formatRupee,
+  modeLabel,
+  passengerLabel,
+} from '../utils/bookingUi';
+import { formatDepartureParts } from '../utils/format';
+import { statusChipProps } from '../utils/statusChip';
+
+function placeMark(code, name) {
+  return code || name || '—';
+}
 
 export default function BookingDetailPage() {
   const { bookingId } = useParams();
@@ -69,7 +76,9 @@ export default function BookingDetailPage() {
     }
   };
 
-  const seats = booking?.seats || [];
+  const seats = [...(booking?.seats || [])].sort(
+    (left, right) => Number(left.seat_number) - Number(right.seat_number)
+  );
   const seatCount = seats.length;
   const perSeat =
     seatCount > 0 && Number.isFinite(Number(booking?.total_price))
@@ -78,7 +87,12 @@ export default function BookingDetailPage() {
   const isUpcoming = String(booking?.state || '').toLowerCase() === 'upcoming';
   const { time, date } = formatDepartureParts(booking?.departure_time);
   const mode = modeLabel(booking?.mode);
+  const phrase = departurePhrase(booking?.departure_time);
+  const code = boardingCode(booking?.id);
+  const status = statusChipProps(booking?.state);
   const ModeIcon = mode === 'Train' ? TrainIcon : DirectionsBusIcon;
+  const originMark = placeMark(booking?.origin_code, booking?.origin);
+  const destinationMark = placeMark(booking?.destination_code, booking?.destination);
 
   return (
     <PassengerPageShell>
@@ -107,21 +121,10 @@ export default function BookingDetailPage() {
       )}
 
       {loading && (
-        <Box
-          sx={{
-            display: 'grid',
-            gridTemplateColumns: { xs: '1fr', md: (theme) => `minmax(0, 1fr) minmax(0, ${theme.spacing(45)})` },
-            columnGap: 4,
-            alignItems: 'start',
-          }}
-        >
-          <Stack spacing={2}>
-            <Skeleton variant="rounded" height={48} />
-            <Skeleton variant="rounded" height={120} />
-            <Skeleton variant="rounded" height={180} />
-          </Stack>
-          <Skeleton variant="rounded" height={200} />
-        </Box>
+        <Stack spacing={2}>
+          <Skeleton variant="rounded" height={220} />
+          <Skeleton variant="rounded" height={140} />
+        </Stack>
       )}
 
       {!loading && booking && (
@@ -136,142 +139,206 @@ export default function BookingDetailPage() {
           <Box
             sx={{
               display: 'grid',
-              gridTemplateColumns: { xs: '1fr', md: (theme) => `minmax(0, 1fr) minmax(0, ${theme.spacing(45)})` },
-              columnGap: 4,
-              rowGap: 3,
+              gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 1fr) 200px' },
+              columnGap: 3,
+              rowGap: 2,
               alignItems: 'start',
             }}
           >
             <Box>
-              <Typography variant="h4" component="h1" fontWeight={700} color="text.primary">
-                {booking.origin} → {booking.destination}
-              </Typography>
-              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 1.5, mb: 3 }}>
-                <StatusChip state={booking.state} />
-                <Chip
-                  size="small"
-                  variant="outlined"
-                  icon={<ModeIcon fontSize="small" />}
-                  label={mode}
-                />
-              </Box>
-
               <Paper
-                variant="outlined"
-                sx={(theme) => ({
-                  p: 3,
+                elevation={0}
+                sx={{
+                  display: 'grid',
+                  gridTemplateColumns: { xs: '1fr', sm: 'minmax(0, 1fr) 220px' },
+                  borderRadius: '22px',
+                  overflow: 'hidden',
                   mb: 2,
-                  borderColor: 'divider',
-                  borderRadius: surfaceBorderRadius,
-                })}
+                }}
               >
-                <Typography variant="overline" color="text.secondary" display="block">
-                  Departs
-                </Typography>
-                <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 1.5, mt: 0.5 }}>
-                  <Typography variant="h5" fontWeight={700} color="text.primary">
-                    {time}
-                  </Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    {date}
-                  </Typography>
-                </Box>
-              </Paper>
+                <Box sx={{ p: { xs: 2.5, sm: 3 } }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, flexWrap: 'wrap' }}>
+                    <Chip
+                      size="small"
+                      label={status.label}
+                      sx={(theme) => ({
+                        bgcolor: theme.palette.primary.main,
+                        color: theme.palette.primary.contrastText,
+                        fontWeight: 600,
+                        height: 26,
+                      })}
+                    />
+                    <Typography variant="body2" color="text.secondary">
+                      {mode}
+                      {phrase ? ` · ${phrase}` : ''}
+                    </Typography>
+                  </Box>
 
-              <Paper
-                variant="outlined"
-                sx={(theme) => ({
-                  p: 3,
-                  borderColor: 'divider',
-                  borderRadius: surfaceBorderRadius,
-                })}
-              >
-                <Typography variant="h6" fontWeight={700} color="text.primary" sx={{ mb: 1 }}>
-                  Passengers
-                </Typography>
-                <List disablePadding>
-                  {seats.map((seat, index) => (
-                    <ListItem
-                      key={seat.seat_number}
-                      disableGutters
-                      sx={{
-                        py: 1.5,
-                        gap: 2,
-                        borderTop: index > 0 ? 1 : 0,
-                        borderColor: 'divider',
-                      }}
-                    >
-                      <Chip
-                        size="small"
-                        variant="outlined"
-                        label={`Seat ${seat.seat_number}`}
-                        sx={{ minWidth: (theme) => theme.spacing(8) }}
-                      />
-                      <Typography variant="body1" fontWeight={500} color="text.primary">
-                        {seat.passenger_name}
+                  <Box
+                    sx={{
+                      display: 'grid',
+                      gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)',
+                      alignItems: 'center',
+                      gap: 1.5,
+                      mt: 3,
+                    }}
+                  >
+                    <Box>
+                      <Typography variant="h3" fontWeight={800} letterSpacing="-0.03em" color="text.primary">
+                        {originMark}
                       </Typography>
-                    </ListItem>
-                  ))}
-                </List>
-              </Paper>
-            </Box>
+                      {booking.origin_code && (
+                        <Typography variant="body2" color="text.secondary">
+                          {booking.origin}
+                        </Typography>
+                      )}
+                    </Box>
+                    <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 88, color: 'primary.main' }}>
+                      <Box sx={{ flex: 1, borderTop: '2px dashed', borderColor: 'primary.light' }} />
+                      <ModeIcon sx={{ mx: 0.5, fontSize: 22 }} />
+                      <Box sx={{ flex: 1, borderTop: '2px dashed', borderColor: 'primary.light' }} />
+                    </Box>
+                    <Box sx={{ textAlign: 'right' }}>
+                      <Typography variant="h3" fontWeight={800} letterSpacing="-0.03em" color="text.primary">
+                        {destinationMark}
+                      </Typography>
+                      {booking.destination_code && (
+                        <Typography variant="body2" color="text.secondary">
+                          {booking.destination}
+                        </Typography>
+                      )}
+                    </Box>
+                  </Box>
 
-            <Box sx={{ position: { md: 'sticky' }, top: (theme) => theme.spacing(3) }}>
-              <Paper
-                variant="outlined"
-                sx={(theme) => ({
-                  p: 3,
-                  borderColor: 'divider',
-                  borderRadius: surfaceBorderRadius,
-                })}
-              >
-                <Typography variant="overline" color="text.secondary" display="block">
-                  Payment
-                </Typography>
+                  <Box
+                    sx={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(3, minmax(0, auto))',
+                      justifyContent: 'space-between',
+                      gap: 2,
+                      mt: 3,
+                      pt: 2,
+                      borderTop: 1,
+                      borderColor: 'divider',
+                    }}
+                  >
+                    <Box>
+                      <Typography variant="overline" color="text.secondary" display="block">
+                        Date
+                      </Typography>
+                      <Typography fontWeight={700}>{date}</Typography>
+                    </Box>
+                    <Box>
+                      <Typography variant="overline" color="text.secondary" display="block">
+                        Departs
+                      </Typography>
+                      <Typography fontWeight={700}>{time}</Typography>
+                    </Box>
+                    <Box>
+                      <Typography variant="overline" color="text.secondary" display="block">
+                        Seats
+                      </Typography>
+                      <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap', mt: 0.25 }}>
+                        {seats.map((seat) => (
+                          <Chip
+                            key={seat.seat_number}
+                            size="small"
+                            label={seat.seat_number}
+                            sx={(theme) => ({
+                              bgcolor: theme.palette.primary.main,
+                              color: theme.palette.primary.contrastText,
+                              fontWeight: 700,
+                              borderRadius: '8px',
+                              height: 28,
+                              minWidth: 36,
+                            })}
+                          />
+                        ))}
+                      </Box>
+                    </Box>
+                  </Box>
+                </Box>
+
                 <Box
                   sx={{
                     display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'baseline',
-                    mt: 1,
-                    mb: 2,
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 1.25,
+                    px: 2,
+                    py: 3,
+                    borderTop: { xs: '2px dashed', sm: 'none' },
+                    borderLeft: { sm: '2px dashed' },
+                    borderColor: 'divider',
+                    textAlign: 'center',
                   }}
                 >
-                  <Typography variant="body2" color="text.secondary">
-                    {seatCount} {seatCount === 1 ? 'seat' : 'seats'} × {formatRupee(perSeat)}
+                  <QRCodeSVG value={code} size={132} bgColor="#ffffff" fgColor="#17302E" level="M" />
+                  <Typography variant="subtitle1" fontWeight={700} letterSpacing="0.08em">
+                    {code}
                   </Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    {formatRupee(booking.total_price)}
-                  </Typography>
-                </Box>
-                <Divider sx={{ mb: 2 }} />
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                  <Typography variant="subtitle1" fontWeight={600} color="text.primary">
-                    Total
-                  </Typography>
-                  <Typography variant="h5" fontWeight={700} color="text.primary">
-                    {formatRupee(booking.total_price)}
+                  <Typography variant="caption" color="text.secondary" sx={{ maxWidth: 160 }}>
+                    Show this code to the driver when boarding
                   </Typography>
                 </Box>
               </Paper>
 
-              {isUpcoming && (
-                <Button
-                  variant="outlined"
-                  color="error"
-                  fullWidth
-                  size="large"
-                  startIcon={<CancelOutlinedIcon />}
-                  onClick={() => setConfirmOpen(true)}
-                  sx={(theme) => ({
-                    mt: 2,
-                    minHeight: theme.spacing(6),
-                  })}
-                >
-                  Cancel booking
-                </Button>
-              )}
+              <Box
+                sx={{
+                  display: 'grid',
+                  gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+                  gap: 2,
+                }}
+              >
+                <Paper elevation={0} sx={{ p: 2.5, borderRadius: surfaceBorderRadius }}>
+                  <Typography variant="overline" color="text.secondary" display="block" sx={{ mb: 1.5 }}>
+                    Passengers
+                  </Typography>
+                  <Stack spacing={1.5}>
+                    {seats.map((seat, index) => (
+                      <Box
+                        key={seat.seat_number}
+                        sx={{ display: 'flex', justifyContent: 'space-between', gap: 2 }}
+                      >
+                        <Typography fontWeight={600}>{passengerLabel(seat, index)}</Typography>
+                        <Typography fontWeight={700} color="primary.main">
+                          Seat {seat.seat_number}
+                        </Typography>
+                      </Box>
+                    ))}
+                  </Stack>
+                </Paper>
+
+                <Paper elevation={0} sx={{ p: 2.5, borderRadius: surfaceBorderRadius }}>
+                  <Typography variant="overline" color="text.secondary" display="block" sx={{ mb: 1.5 }}>
+                    Payment
+                  </Typography>
+                  <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2 }}>
+                    <Typography color="text.secondary">
+                      {seatCount} {seatCount === 1 ? 'seat' : 'seats'} × {formatRupee(perSeat)}
+                    </Typography>
+                    <Typography color="text.secondary">{formatRupee(booking.total_price)}</Typography>
+                  </Box>
+                  <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 2, mt: 2 }}>
+                    <Typography fontWeight={700}>Total paid</Typography>
+                    <Typography variant="h5" fontWeight={800}>
+                      {formatRupee(booking.total_price)}
+                    </Typography>
+                  </Box>
+                </Paper>
+              </Box>
             </Box>
+
+            {isUpcoming && (
+              <Button
+                color="error"
+                onClick={() => setConfirmOpen(true)}
+                sx={{ justifySelf: { md: 'start' }, fontWeight: 700, px: 1 }}
+              >
+                Cancel booking
+              </Button>
+            )}
           </Box>
         </>
       )}

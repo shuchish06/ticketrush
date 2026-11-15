@@ -42,6 +42,19 @@ ROUTES = [
     {"id": _route_uuid("kolkata-patna"),   "origin": "Kolkata",   "destination": "Patna",    "distance_km": 560},
 ]
 
+# Short codes for the seeded cities. Rerun updates the existing location rows.
+CITY_CODES = {
+    "Delhi": "DEL",
+    "Jaipur": "JAI",
+    "Lucknow": "LKO",
+    "Mumbai": "BOM",
+    "Pune": "PNQ",
+    "Bengaluru": "BLR",
+    "Chennai": "MAA",
+    "Kolkata": "CCU",
+    "Patna": "PAT",
+}
+
 # (route_slug, price, total_seats, day_offset, hour)
 TRIP_SPECS = [
     # Delhi - Jaipur
@@ -76,7 +89,7 @@ def location_rows() -> list[dict]:
             if name in seen:
                 continue
             seen.add(name)
-            rows.append({"name": name, "kind": "city"})
+            rows.append({"name": name, "kind": "city", "code": CITY_CODES[name]})
     return rows
 
 
@@ -121,7 +134,7 @@ def location_rows() -> list[dict]:
             if name in seen:
                 continue
             seen.add(name)
-            rows.append({"name": name, "kind": "city"})
+            rows.append({"name": name, "kind": "city", "code": CITY_CODES[name]})
     return rows
 
 
@@ -201,7 +214,10 @@ def main() -> None:
     try:
         for city in cities:
             result = location_repo.upsert(city)
-            print(f"  Location upserted: {result.get('name', city['name'])} ({result.get('kind', city['kind'])})")
+            print(
+                f"  Location upserted: {result.get('name', city['name'])} "
+                f"({result.get('kind', city['kind'])}) code={result.get('code', city.get('code'))}"
+            )
     except Exception as exc:
         _raise_schema_hint(exc)
 

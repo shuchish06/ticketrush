@@ -45,7 +45,7 @@ class BookingRepository(BaseRepository):
             .limit(10000)
             .execute()
         )
-        return [self._normalize(row) for row in (result.data or [])]
+        return self._coded(result.data or [])
 
     def list_for_user(self, user_id: str) -> list[dict]:
         """Return the caller's bookings with trip and seat details."""
@@ -56,7 +56,7 @@ class BookingRepository(BaseRepository):
             .limit(10000)
             .execute()
         )
-        return [self._normalize(row) for row in (result.data or [])]
+        return self._coded(result.data or [])
 
     def list_for_trip(self, trip_id: str) -> list[dict]:
         """Return every booking on one trip, including cancelled ones."""
@@ -67,7 +67,7 @@ class BookingRepository(BaseRepository):
             .limit(10000)
             .execute()
         )
-        return [self._normalize(row) for row in (result.data or [])]
+        return self._coded(result.data or [])
 
     def get_by_id(self, booking_id: str) -> dict | None:
         """Return one booking, or None when the id is missing or malformed."""
@@ -83,7 +83,8 @@ class BookingRepository(BaseRepository):
         except Exception:
             return None
         rows = result.data or []
-        return self._normalize(rows[0]) if rows else None
+        coded = self._coded(rows[:1])
+        return coded[0] if coded else None
 
     def create_booking(self, user_id: str, trip_id: str, seats: list[dict]) -> dict:
         """
@@ -188,31 +189,29 @@ class BookingRepository(BaseRepository):
         except ForeignKeyViolation:
             return {"ok": False, "error": "user_missing"}
 
-        return {
-            "ok": True,
-            "booking": {
-                "id": str(created["id"]),
-                "user_id": str(user_id),
-                "trip_id": str(trip_id),
-                "status": "confirmed",
-                "total_price": float(total),
-                "created_at": isoformat_utc(created["created_at"]),
-                "cancelled_at": None,
-                "origin": trip["origin"],
-                "destination": trip["destination"],
-                "departure_time": isoformat_utc(trip["departure_time"]),
-                "mode": trip["mode"] or "bus",
-                "trip_status": trip["status"],
-                "seats": [
-                    {
-                        "seat_number": seat["seat_number"],
-                        "passenger_name": seat["passenger_name"],
-                        "status": "booked",
-                    }
-                    for seat in seats
-                ],
-            },
+        booking = {
+            "id": str(created["id"]),
+            "user_id": str(user_id),
+            "trip_id": str(trip_id),
+            "status": "confirmed",
+            "total_price": float(total),
+            "created_at": isoformat_utc(created["created_at"]),
+            "cancelled_at": None,
+            "origin": trip["origin"],
+            "destination": trip["destination"],
+            "departure_time": isoformat_utc(trip["departure_time"]),
+            "mode": trip["mode"] or "bus",
+            "trip_status": trip["status"],
+            "seats": [
+                {
+                    "seat_number": seat["seat_number"],
+                    "passenger_name": seat["passenger_name"],
+                    "status": "booked",
+                }
+                for seat in seats
+            ],
         }
+        return {"ok": True, "booking": self._with_codes(booking)}
 
     def cancel_booking(self, user_id: str, booking_id: str, *, as_admin: bool = False) -> dict:
         """
@@ -318,31 +317,67 @@ class BookingRepository(BaseRepository):
         except UniqueViolation:
             return {"ok": False, "error": "seat_taken"}
 
-        return {
-            "ok": True,
-            "booking": {
-                "id": str(booking["id"]),
-                "user_id": str(booking["user_id"]),
-                "trip_id": str(booking["trip_id"]),
-                "status": "cancelled",
-                "total_price": float(booking["total_price"]),
-                "created_at": isoformat_utc(booking["created_at"]),
-                "cancelled_at": isoformat_utc(cancelled_at),
-                "origin": booking["origin"],
-                "destination": booking["destination"],
-                "departure_time": isoformat_utc(booking["departure_time"]),
-                "mode": booking["mode"] or "bus",
-                "trip_status": booking["trip_status"],
-                "seats": [
-                    {
-                        "seat_number": row["seat_number"],
-                        "passenger_name": row["passenger_name"],
-                        "status": "cancelled",
-                    }
-                    for row in held
-                ],
-            },
+        cancelled = {
+            "id": str(booking["id"]),
+            "user_id": str(booking["user_id"]),
+            "trip_id": str(booking["trip_id"]),
+            "status": "cancelled",
+            "total_price": float(booking["total_price"]),
+            "created_at": isoformat_utc(booking["created_at"]),
+            "cancelled_at": isoformat_utc(cancelled_at),
+            "origin": booking["origin"],
+            "destination": booking["destination"],
+            "departure_time": isoformat_utc(booking["departure_time"]),
+            "mode": booking["mode"] or "bus",
+            "trip_status": booking["trip_status"],
+            "seats": [
+                {
+                    "seat_number": row["seat_number"],
+                    "passenger_name": row["passenger_name"],
+                    "status": "cancelled",
+                }
+                for row in held
+            ],
         }
+        return {"ok": True, "booking": self._with_codes(cancelled)}
+
+    def _coded(self, rows: list) -> list[dict]:
+        """Attach city codes once for a page of booking rows."""
+        if not isinstance(rows, list) or not rows:
+            return []
+        codes = self._city_codes()
+        return [self._with_codes(self._normalize(row), codes) for row in rows]
+
+    def _city_codes(self) -> dict[str, str]:
+        """Map a city name to its short code. Empty when locations cannot be read."""
+        try:
+            result = (
+                self.client.table("locations")
+                .select("name, code")
+                .eq("kind", "city")
+                .limit(1000)
+                .execute()
+            )
+        except Exception:
+            return {}
+        found = getattr(result, "data", None)
+        if not isinstance(found, list):
+            return {}
+        codes = {}
+        for row in found:
+            name = str(row.get("name") or "").strip().casefold()
+            code = str(row.get("code") or "").strip().upper()
+            if name and code:
+                codes[name] = code
+        return codes
+
+    def _with_codes(self, booking: dict, codes: dict[str, str] | None = None) -> dict:
+        table = self._city_codes() if codes is None else codes
+        origin = str(booking.get("origin") or "").strip().casefold()
+        destination = str(booking.get("destination") or "").strip().casefold()
+        booking["origin_code"] = table.get(origin, "")
+        booking["destination_code"] = table.get(destination, "")
+        return booking
 
     def _connection(self):
         if self._connect is not None:

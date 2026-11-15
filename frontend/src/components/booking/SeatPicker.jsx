@@ -6,6 +6,7 @@ import LoadingBlock from '../common/LoadingBlock';
 import { useAuth } from '../../hooks/useAuth';
 import { useLiveSeats } from '../../hooks/useLiveSeats';
 import { bookingService } from '../../services/bookingService';
+import LoginPrompt from './LoginPrompt';
 
 const MAX_SEATS = 6;
 const SEAT_ROWS = [1, 2, 4, 5];
@@ -48,6 +49,7 @@ export default function SeatPicker({ trip }) {
   const [limitMessage, setLimitMessage] = useState('');
   const [bookError, setBookError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(false);
 
   useEffect(() => {
     setSelected((current) =>
@@ -77,7 +79,7 @@ export default function SeatPicker({ trip }) {
 
   const book = async () => {
     if (!user) {
-      navigate(`/login?next=${encodeURIComponent(`/trips/${trip.id}`)}`);
+      setLoginOpen(true);
       return;
     }
     setSubmitting(true);
@@ -217,6 +219,7 @@ export default function SeatPicker({ trip }) {
         </button>
         <p className="trip-summary__limit">Up to 6 seats per booking</p>
       </aside>
+      <LoginPrompt open={loginOpen} onClose={() => setLoginOpen(false)} />
     </div>
   );
 }

@@ -444,6 +444,127 @@
   font-size: 0.9rem;
 }
 
+.login-prompt {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(23, 48, 46, 0.45);
+}
+
+.login-prompt__card {
+  position: relative;
+  width: min(420px, 100%);
+  padding: 1.5rem 1.4rem 1.25rem;
+  border-radius: 18px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: 0 16px 40px rgba(23, 48, 46, 0.18);
+}
+
+.login-prompt__card h2 {
+  margin: 0 2rem 0.4rem 0;
+  font-size: 1.35rem;
+}
+
+.login-prompt__note {
+  margin: 0 0 1rem;
+  color: var(--color-text-muted);
+  font-size: 0.92rem;
+}
+
+.login-prompt__close {
+  position: absolute;
+  top: 0.7rem;
+  right: 0.7rem;
+  width: 2rem;
+  height: 2rem;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-text);
+  font-size: 1.4rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.login-prompt__card label {
+  display: block;
+  margin-bottom: 0.3rem;
+}
+
+.login-prompt__card input {
+  width: 100%;
+  margin-bottom: 0.85rem;
+}
+
+.login-prompt__submit {
+  width: 100%;
+  height: 46px;
+  margin-top: 0.25rem;
+  border: none;
+  border-radius: 12px;
+  background: var(--color-cta);
+  color: var(--color-text-on-cta);
+  font: 600 1rem var(--font-sans);
+  cursor: pointer;
+}
+
+.login-prompt__submit:disabled {
+  background: var(--color-cta-disabled);
+  color: var(--color-cta-disabled-text);
+  cursor: not-allowed;
+}
+
+.login-prompt__switch {
+  margin: 1rem 0 0;
+  font-size: 0.9rem;
+  color: var(--color-text-muted);
+}
+
+.login-prompt__text {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-link);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.login-prompt__notice {
+  margin: 0 0 1rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 10px;
+  font-size: 0.92rem;
+}
+
+.login-prompt__notice p {
+  margin: 0;
+}
+
+.login-prompt__notice .login-prompt__text {
+  margin-top: 0.45rem;
+}
+
+.login-prompt__notice--success {
+  background: var(--color-success-tint);
+  color: var(--color-success);
+}
+
+.login-prompt__notice--warning {
+  background: var(--color-warning-tint);
+  color: var(--color-warning);
+}
+
+.login-prompt__notice--info {
+  background: var(--color-secondary-tint);
+  color: var(--color-secondary);
+}
+
 @media (max-width: 800px) {
   .trip-journey {
     grid-template-columns: 1fr;
