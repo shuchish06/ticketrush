@@ -22,6 +22,7 @@ import PassengerPageShell from '../components/layout/PassengerPageShell';
 import { bookingService } from '../services/bookingService';
 import { formatDepartureParts } from '../utils/format';
 import { formatRupee, modeLabel } from '../utils/bookingUi';
+import { surfaceBorderRadius } from '../theme/surfaceRadius';
 
 export default function BookingDetailPage() {
   const { bookingId } = useParams();
@@ -161,7 +162,7 @@ export default function BookingDetailPage() {
                   p: 3,
                   mb: 2,
                   borderColor: 'divider',
-                  borderRadius: '2rem',
+                  borderRadius: surfaceBorderRadius,
                 })}
               >
                 <Typography variant="overline" color="text.secondary" display="block">
@@ -182,7 +183,7 @@ export default function BookingDetailPage() {
                 sx={(theme) => ({
                   p: 3,
                   borderColor: 'divider',
-                  borderRadius: '2rem',
+                  borderRadius: surfaceBorderRadius,
                 })}
               >
                 <Typography variant="h6" fontWeight={700} color="text.primary" sx={{ mb: 1 }}>
@@ -221,7 +222,7 @@ export default function BookingDetailPage() {
                 sx={(theme) => ({
                   p: 3,
                   borderColor: 'divider',
-                  borderRadius: '2rem',
+                  borderRadius: surfaceBorderRadius,
                 })}
               >
                 <Typography variant="overline" color="text.secondary" display="block">

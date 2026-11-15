@@ -13,6 +13,7 @@ const theme = createTheme({
     primary: { main: '#2F9E8F', contrastText: '#FFFFFF' },
     success: { main: '#2E7D32', contrastText: '#FFFFFF' },
     error: { main: '#B3261E', contrastText: '#FFFFFF' },
+    info: { main: '#1E88A8', contrastText: '#FFFFFF' },
     background: { paper: '#FFFFFF', default: '#F6FBF9' },
     secondary: { main: '#F2994A', dark: '#E0842F', contrastText: '#3A2108' },
     text: { primary: '#17302E', secondary: 'rgba(0, 0, 0, 0.6)' },
@@ -124,6 +125,21 @@ const theme = createTheme({
         root: ({ theme: current }) => ({
           minWidth: current.spacing(5.5),
           height: current.spacing(5.5),
+        }),
+      },
+    },
+    MuiTableCell: {
+      styleOverrides: {
+        root: {
+          borderColor: 'rgba(0, 0, 0, 0.12)',
+        },
+      },
+    },
+    MuiLinearProgress: {
+      styleOverrides: {
+        root: ({ theme: current }) => ({
+          height: current.spacing(0.5),
+          borderRadius: current.shape.borderRadius,
         }),
       },
     },

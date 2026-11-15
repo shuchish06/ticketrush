@@ -1,16 +1,34 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import Navbar from '../../components/layout/Navbar';
-import PageContainer from '../../components/layout/PageContainer';
-import Button from '../../components/common/Button';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Checkbox from '@mui/material/Checkbox';
+import MenuItem from '@mui/material/MenuItem';
+import Paper from '@mui/material/Paper';
+import Skeleton from '@mui/material/Skeleton';
+import Stack from '@mui/material/Stack';
+import TableBody from '@mui/material/TableBody';
+import TableCell from '@mui/material/TableCell';
+import TableHead from '@mui/material/TableHead';
+import TableRow from '@mui/material/TableRow';
+import TextField from '@mui/material/TextField';
+import Typography from '@mui/material/Typography';
+import AdminLayout from '../../components/admin/AdminLayout';
+import AdminConfirmDialog from '../../components/admin/AdminConfirmDialog';
+import AdminStatusChip from '../../components/admin/AdminStatusChip';
+import DataTableCard from '../../components/admin/DataTableCard';
+import TablePaginationBar from '../../components/admin/TablePaginationBar';
+import {
+  tableBodyCellSx,
+  tableHeadCellSx,
+  tableRowHoverSx,
+} from '../../components/admin/adminTableStyles';
 import ErrorMessage from '../../components/common/ErrorMessage';
-import EmptyState from '../../components/common/EmptyState';
-import LoadingBlock from '../../components/common/LoadingBlock';
 import Notice from '../../components/common/Notice';
-import Pagination, { PAGE_SIZE } from '../../components/common/Pagination';
-import ConfirmDialog from '../../components/common/ConfirmDialog';
-import StatusBadge from '../../components/common/StatusBadge';
+import { PAGE_SIZE } from '../../components/common/Pagination';
 import { adminService } from '../../services/adminService';
+import { modeLabel } from '../../utils/bookingUi';
+import { surfaceBorderRadius } from '../../theme/surfaceRadius';
 
 const EMPTY_ROUTE = {
   origin: '',
@@ -18,6 +36,12 @@ const EMPTY_ROUTE = {
   distance_km: '',
   mode: 'bus',
 };
+
+const filterPaperSx = () => ({
+  borderRadius: surfaceBorderRadius,
+  p: 3,
+  mb: 3,
+});
 
 export default function RoutesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -190,11 +214,11 @@ export default function RoutesPage() {
     try {
       const result = await adminService.deleteRoutes(selected.map((route) => route.id));
       const deletedCount = result.deleted?.length || 0;
-      const blocked = result.blocked || [];
+      const blockedRoutes = result.blocked || [];
       setSelected((current) => current.filter((route) => !result.deleted?.includes(route.id)));
       setConfirmDelete(false);
-      if (blocked.length) {
-        const reasons = blocked
+      if (blockedRoutes.length) {
+        const reasons = blockedRoutes
           .map((item) => {
             const route = selected.find((row) => row.id === item.id);
             const name = route ? `${route.origin} → ${route.destination}` : 'One selected route';
@@ -231,248 +255,261 @@ export default function RoutesPage() {
   const pageSelected = items.length > 0 && items.every((route) => selected.some((item) => item.id === route.id));
 
   return (
-    <>
-      <Navbar />
-      <main style={{ flex: 1, paddingTop: '2rem', paddingBottom: '2rem' }}>
-        <PageContainer>
-          <h1 style={{ fontSize: '1.5rem', marginBottom: '1rem' }}>Routes</h1>
-          <Notice message={notice} />
-          {deactivateError && <ErrorMessage message={deactivateError} />}
+    <AdminLayout>
+      <Typography variant="h4" component="h1" fontWeight={700} color="text.primary" sx={{ mb: 3 }}>
+        Routes
+      </Typography>
 
-          <form
-            onSubmit={addLocation}
-            style={{ border: '1px solid var(--color-border)', borderRadius: '4px', padding: '1rem', marginBottom: '1.5rem' }}
+      <Notice message={notice} />
+      {deactivateError && <ErrorMessage message={deactivateError} />}
+
+      <Paper component="form" onSubmit={addLocation} variant="outlined" sx={filterPaperSx}>
+        <Typography variant="h6" fontWeight={700} color="text.primary" sx={{ width: '100%', mb: 1 }}>
+          Add a city or station
+        </Typography>
+        {locationError && <ErrorMessage message={locationError} />}
+        <Stack direction="row" flexWrap="wrap" gap={2} alignItems="flex-end" sx={{ width: '100%' }}>
+          <TextField
+            label="Name"
+            value={locationForm.name}
+            onChange={(event) => setLocationForm((form) => ({ ...form, name: event.target.value }))}
+            required
+            sx={{ flex: '1 1 180px', minWidth: 180 }}
+          />
+          <TextField
+            select
+            label="Kind"
+            value={locationForm.kind}
+            onChange={(event) => setLocationForm((form) => ({ ...form, kind: event.target.value }))}
+            sx={{ minWidth: 140 }}
           >
-            <h2 style={{ fontSize: '1.05rem', marginBottom: '0.75rem' }}>Add a city or station</h2>
-            {locationError && <ErrorMessage message={locationError} />}
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'flex-end' }}>
-              <div style={{ flex: '1 1 180px' }}>
-                <label htmlFor="loc-name">Name</label>
-                <input
-                  id="loc-name"
-                  value={locationForm.name}
-                  onChange={(event) => setLocationForm((form) => ({ ...form, name: event.target.value }))}
-                  required
-                />
-              </div>
-              <div style={{ flex: '1 1 140px' }}>
-                <label htmlFor="loc-kind">Kind</label>
-                <select
-                  id="loc-kind"
-                  value={locationForm.kind}
-                  onChange={(event) => setLocationForm((form) => ({ ...form, kind: event.target.value }))}
-                >
-                  <option value="city">City</option>
-                  <option value="station">Station</option>
-                </select>
-              </div>
-              <div style={{ flex: '1 1 120px' }}>
-                <label htmlFor="loc-code">Code</label>
-                <input
-                  id="loc-code"
-                  value={locationForm.code}
-                  maxLength={12}
-                  onChange={(event) => setLocationForm((form) => ({ ...form, code: event.target.value }))}
-                />
-              </div>
-              <Button type="submit" disabled={saving}>Add location</Button>
-            </div>
-          </form>
+            <MenuItem value="city">City</MenuItem>
+            <MenuItem value="station">Station</MenuItem>
+          </TextField>
+          <TextField
+            label="Code"
+            value={locationForm.code}
+            inputProps={{ maxLength: 12 }}
+            onChange={(event) => setLocationForm((form) => ({ ...form, code: event.target.value }))}
+            sx={{ minWidth: 120 }}
+          />
+          <Button type="submit" variant="contained" size="large" disabled={saving} sx={{ minHeight: 56 }}>
+            Add location
+          </Button>
+        </Stack>
+      </Paper>
 
-          <form
-            onSubmit={saveRoute}
-            style={{ border: '1px solid var(--color-border)', borderRadius: '4px', padding: '1rem', marginBottom: '1.5rem' }}
+      <Paper component="form" onSubmit={saveRoute} variant="outlined" sx={filterPaperSx}>
+        <Typography variant="h6" fontWeight={700} color="text.primary" sx={{ width: '100%', mb: 1 }}>
+          {editingId ? 'Edit route' : 'Add a route'}
+        </Typography>
+        {routeError && <ErrorMessage message={routeError} />}
+        {locationsError && <ErrorMessage message={locationsError} onRetry={loadLocations} />}
+        <Stack direction="row" flexWrap="wrap" gap={2} alignItems="flex-end" sx={{ width: '100%' }}>
+          <TextField
+            select
+            label="Origin"
+            value={routeForm.origin}
+            onChange={(event) => setRouteForm((form) => ({ ...form, origin: event.target.value }))}
+            required
+            sx={{ flex: '1 1 160px', minWidth: 160 }}
           >
-            <h2 style={{ fontSize: '1.05rem', marginBottom: '0.75rem' }}>
-              {editingId ? 'Edit route' : 'Add a route'}
-            </h2>
-            {routeError && <ErrorMessage message={routeError} />}
-            {locationsError && <ErrorMessage message={locationsError} onRetry={loadLocations} />}
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'flex-end' }}>
-              <div style={{ flex: '1 1 160px' }}>
-                <label htmlFor="route-origin">Origin</label>
-                <select
-                  id="route-origin"
-                  value={routeForm.origin}
-                  onChange={(event) => setRouteForm((form) => ({ ...form, origin: event.target.value }))}
-                  required
-                >
-                  <option value="">{`Select a ${placeLabel}`}</option>
-                  {placeOptions.map((location) => (
-                    <option key={`origin-${location.id}`} value={location.name}>
-                      {location.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div style={{ flex: '1 1 160px' }}>
-                <label htmlFor="route-destination">Destination</label>
-                <select
-                  id="route-destination"
-                  value={routeForm.destination}
-                  onChange={(event) => setRouteForm((form) => ({ ...form, destination: event.target.value }))}
-                  required
-                >
-                  <option value="">{`Select a ${placeLabel}`}</option>
-                  {placeOptions.map((location) => (
-                    <option key={`destination-${location.id}`} value={location.name}>
-                      {location.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div style={{ flex: '1 1 120px' }}>
-                <label htmlFor="route-distance">Distance (km)</label>
-                <input
-                  id="route-distance"
-                  type="number"
-                  min="1"
-                  value={routeForm.distance_km}
-                  onChange={(event) => setRouteForm((form) => ({ ...form, distance_km: event.target.value }))}
-                  required
-                />
-              </div>
-              <div style={{ flex: '1 1 120px' }}>
-                <label htmlFor="route-mode">Mode</label>
-                <select
-                  id="route-mode"
-                  value={routeForm.mode}
-                  onChange={(event) => {
-                    const mode = event.target.value;
-                    const kind = mode === 'train' ? 'station' : 'city';
-                    const allowed = new Set(
-                      locations
-                        .filter((location) => (location.kind || 'city') === kind)
-                        .map((location) => location.name),
-                    );
-                    setRouteForm((form) => ({
-                      ...form,
-                      mode,
-                      origin: allowed.has(form.origin) ? form.origin : '',
-                      destination: allowed.has(form.destination) ? form.destination : '',
-                    }));
-                  }}
-                >
-                  <option value="bus">Bus</option>
-                  <option value="train">Train</option>
-                </select>
-              </div>
-              <Button type="submit" disabled={saving}>{editingId ? 'Save route' : 'Add route'}</Button>
-              {editingId && (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => {
-                    setEditingId(null);
-                    setRouteForm(EMPTY_ROUTE);
-                    setRouteError('');
-                  }}
-                >
-                  Cancel edit
-                </Button>
-              )}
-            </div>
-          </form>
-
-          {error && <ErrorMessage message={error} onRetry={load} />}
-          <LoadingBlock active={loading} />
-          {!loading && !error && items.length === 0 && <EmptyState message="No routes yet." />}
-          {!loading && items.length > 0 && (
-            <div style={{ overflowX: 'auto' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem', flexWrap: 'wrap' }}>
-                <span style={{ color: 'var(--color-muted)' }}>
-                  {selected.length === 0 ? 'Select routes to delete them.' : `${selected.length} selected`}
-                </span>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={selected.length === 0 || saving}
-                  onClick={() => setConfirmDelete(true)}
-                >
-                  Delete selected
-                </Button>
-              </div>
-              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                <thead>
-                  <tr>
-                    <th style={{ textAlign: 'left', padding: '0.5rem', borderBottom: '1px solid var(--color-border)' }}>
-                      <input
-                        type="checkbox"
-                        aria-label="Select all routes on this page"
-                        checked={pageSelected}
-                        onChange={togglePage}
-                      />
-                    </th>
-                    {['Origin', 'Destination', 'Km', 'Mode', 'Status', ''].map((heading) => (
-                      <th key={heading} style={{ textAlign: 'left', padding: '0.5rem', borderBottom: '1px solid var(--color-border)' }}>
-                        {heading}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.map((route) => (
-                    <tr key={route.id}>
-                      <td style={{ padding: '0.5rem' }}>
-                        <input
-                          type="checkbox"
-                          aria-label={`Select ${route.origin} to ${route.destination}`}
-                          checked={selected.some((item) => item.id === route.id)}
-                          onChange={() => toggleSelected(route)}
-                        />
-                      </td>
-                      <td style={{ padding: '0.5rem' }}>{route.origin}</td>
-                      <td style={{ padding: '0.5rem' }}>{route.destination}</td>
-                      <td style={{ padding: '0.5rem' }}>{route.distance_km}</td>
-                      <td style={{ padding: '0.5rem' }}>{route.mode}</td>
-                      <td style={{ padding: '0.5rem' }}>
-                        <StatusBadge>{route.is_active ? 'active' : 'inactive'}</StatusBadge>
-                      </td>
-                      <td style={{ padding: '0.5rem', whiteSpace: 'nowrap' }}>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          onClick={() => {
-                            setEditingId(route.id);
-                            setRouteForm({
-                              origin: route.origin,
-                              destination: route.destination,
-                              distance_km: String(route.distance_km),
-                              mode: route.mode,
-                            });
-                          }}
-                        >
-                          Edit
-                        </Button>{' '}
-                        {route.is_active ? (
-                          <Button type="button" variant="secondary" onClick={() => setPending(route)}>
-                            Deactivate
-                          </Button>
-                        ) : (
-                          <Button type="button" variant="secondary" disabled={saving} onClick={() => activate(route)}>
-                            Activate
-                          </Button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <Pagination
-                page={data.page || page}
-                total={data.total || 0}
-                limit={data.limit || PAGE_SIZE}
-                onPageChange={(nextPage) => {
-                  const params = new URLSearchParams();
-                  if (nextPage > 1) params.set('page', String(nextPage));
-                  setSearchParams(params);
-                }}
-              />
-            </div>
+            <MenuItem value="">{`Select a ${placeLabel}`}</MenuItem>
+            {placeOptions.map((location) => (
+              <MenuItem key={`origin-${location.id}`} value={location.name}>
+                {location.name}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField
+            select
+            label="Destination"
+            value={routeForm.destination}
+            onChange={(event) => setRouteForm((form) => ({ ...form, destination: event.target.value }))}
+            required
+            sx={{ flex: '1 1 160px', minWidth: 160 }}
+          >
+            <MenuItem value="">{`Select a ${placeLabel}`}</MenuItem>
+            {placeOptions.map((location) => (
+              <MenuItem key={`destination-${location.id}`} value={location.name}>
+                {location.name}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField
+            label="Distance (km)"
+            type="number"
+            inputProps={{ min: 1 }}
+            value={routeForm.distance_km}
+            onChange={(event) => setRouteForm((form) => ({ ...form, distance_km: event.target.value }))}
+            required
+            sx={{ minWidth: 140 }}
+          />
+          <TextField
+            select
+            label="Mode"
+            value={routeForm.mode}
+            onChange={(event) => {
+              const mode = event.target.value;
+              const kind = mode === 'train' ? 'station' : 'city';
+              const allowed = new Set(
+                locations
+                  .filter((location) => (location.kind || 'city') === kind)
+                  .map((location) => location.name),
+              );
+              setRouteForm((form) => ({
+                ...form,
+                mode,
+                origin: allowed.has(form.origin) ? form.origin : '',
+                destination: allowed.has(form.destination) ? form.destination : '',
+              }));
+            }}
+            sx={{ minWidth: 120 }}
+          >
+            <MenuItem value="bus">Bus</MenuItem>
+            <MenuItem value="train">Train</MenuItem>
+          </TextField>
+          <Button type="submit" variant="contained" size="large" disabled={saving} sx={{ minHeight: 56 }}>
+            {editingId ? 'Save route' : 'Add route'}
+          </Button>
+          {editingId && (
+            <Button
+              type="button"
+              variant="outlined"
+              size="large"
+              onClick={() => {
+                setEditingId(null);
+                setRouteForm(EMPTY_ROUTE);
+                setRouteError('');
+              }}
+            >
+              Cancel edit
+            </Button>
           )}
-        </PageContainer>
-      </main>
-      <ConfirmDialog
+        </Stack>
+      </Paper>
+
+      {error && <ErrorMessage message={error} onRetry={load} />}
+
+      {loading && (
+        <Skeleton variant="rounded" height={320} sx={{ borderRadius: surfaceBorderRadius }} />
+      )}
+
+      {!loading && !error && items.length === 0 && (
+        <Box sx={{ textAlign: 'center', py: 6 }}>
+          <Typography variant="body1" color="text.secondary">
+            No routes yet.
+          </Typography>
+        </Box>
+      )}
+
+      {!loading && items.length > 0 && (
+        <>
+          <Stack
+            direction="row"
+            justifyContent="space-between"
+            alignItems="center"
+            flexWrap="wrap"
+            gap={2}
+            sx={{ mb: 2 }}
+          >
+            <Typography variant="body2" color="text.secondary">
+              {selected.length === 0 ? 'Select routes to delete them.' : `${selected.length} selected`}
+            </Typography>
+            <Button
+              variant="outlined"
+              color="error"
+              disabled={selected.length === 0 || saving}
+              onClick={() => setConfirmDelete(true)}
+            >
+              Delete selected
+            </Button>
+          </Stack>
+
+          <DataTableCard aria-label="Routes">
+            <TableHead>
+              <TableRow>
+                <TableCell padding="checkbox" sx={{ ...tableHeadCellSx, width: 48 }}>
+                  <Checkbox
+                    size="small"
+                    aria-label="Select all routes on this page"
+                    checked={pageSelected}
+                    indeterminate={selected.length > 0 && !pageSelected}
+                    onChange={togglePage}
+                  />
+                </TableCell>
+                {['Origin', 'Destination', 'Km', 'Mode', 'Status', ''].map((heading) => (
+                  <TableCell key={heading || 'actions'} component="th" scope="col" sx={tableHeadCellSx}>
+                    {heading}
+                  </TableCell>
+                ))}
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {items.map((route) => (
+                <TableRow key={route.id} selected={selected.some((item) => item.id === route.id)} sx={tableRowHoverSx}>
+                  <TableCell padding="checkbox" sx={tableBodyCellSx}>
+                    <Checkbox
+                      size="small"
+                      aria-label={`Select ${route.origin} to ${route.destination}`}
+                      checked={selected.some((item) => item.id === route.id)}
+                      onChange={() => toggleSelected(route)}
+                    />
+                  </TableCell>
+                  <TableCell sx={tableBodyCellSx}>{route.origin}</TableCell>
+                  <TableCell sx={tableBodyCellSx}>{route.destination}</TableCell>
+                  <TableCell sx={tableBodyCellSx}>{route.distance_km}</TableCell>
+                  <TableCell sx={tableBodyCellSx}>{modeLabel(route.mode)}</TableCell>
+                  <TableCell sx={tableBodyCellSx}>
+                    <AdminStatusChip status={route.is_active ? 'active' : 'inactive'} />
+                  </TableCell>
+                  <TableCell sx={{ ...tableBodyCellSx, whiteSpace: 'nowrap' }}>
+                    <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        onClick={() => {
+                          setEditingId(route.id);
+                          setRouteForm({
+                            origin: route.origin,
+                            destination: route.destination,
+                            distance_km: String(route.distance_km),
+                            mode: route.mode,
+                          });
+                        }}
+                      >
+                        Edit
+                      </Button>
+                      {route.is_active ? (
+                        <Button size="small" variant="outlined" onClick={() => setPending(route)}>
+                          Deactivate
+                        </Button>
+                      ) : (
+                        <Button size="small" variant="outlined" disabled={saving} onClick={() => activate(route)}>
+                          Activate
+                        </Button>
+                      )}
+                    </Stack>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </DataTableCard>
+
+          <TablePaginationBar
+            page={data.page || page}
+            total={data.total || 0}
+            limit={data.limit || PAGE_SIZE}
+            onPageChange={(nextPage) => {
+              const params = new URLSearchParams();
+              if (nextPage > 1) params.set('page', String(nextPage));
+              setSearchParams(params);
+            }}
+          />
+        </>
+      )}
+
+      <AdminConfirmDialog
         open={Boolean(pending)}
         title="Deactivate this route?"
         message={
@@ -481,11 +518,12 @@ export default function RoutesPage() {
             : ''
         }
         confirmLabel="Deactivate"
+        cancelLabel="Keep active"
         busy={saving}
         onConfirm={deactivate}
         onCancel={() => setPending(null)}
       />
-      <ConfirmDialog
+      <AdminConfirmDialog
         open={confirmDelete}
         title="Delete the selected routes?"
         message={
@@ -494,11 +532,13 @@ export default function RoutesPage() {
             : ''
         }
         confirmLabel="Delete"
+        cancelLabel="Keep routes"
+        destructive
         busy={saving}
         onConfirm={removeSelected}
         onCancel={() => setConfirmDelete(false)}
       />
-      <ConfirmDialog
+      <AdminConfirmDialog
         open={Boolean(blocked)}
         alert
         title={blocked?.title || 'This cannot be done'}
@@ -506,6 +546,6 @@ export default function RoutesPage() {
         confirmLabel="OK"
         onCancel={() => setBlocked(null)}
       />
-    </>
+    </AdminLayout>
   );
 }

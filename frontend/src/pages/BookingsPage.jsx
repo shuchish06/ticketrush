@@ -14,6 +14,7 @@ import PassengerPageShell from '../components/layout/PassengerPageShell';
 import { PAGE_SIZE } from '../components/common/Pagination';
 import { bookingService } from '../services/bookingService';
 import { userService } from '../services/userService';
+import { surfaceBorderRadius } from '../theme/surfaceRadius';
 
 const EMPTY_COPY = {
   upcoming: {
@@ -117,7 +118,7 @@ export default function BookingsPage() {
               key={key}
               variant="rounded"
               height={108}
-              sx={{ borderRadius: '2rem' }}
+              sx={{ borderRadius: surfaceBorderRadius }}
             />
           ))}
         </Stack>

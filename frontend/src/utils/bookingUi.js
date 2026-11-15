@@ -1,13 +1,4 @@
-export function statusChipProps(state) {
-  const normalized = String(state || '').toLowerCase();
-  if (normalized === 'upcoming') {
-    return { color: 'success', label: 'Upcoming' };
-  }
-  if (normalized === 'cancelled') {
-    return { color: 'error', label: 'Cancelled' };
-  }
-  return { color: 'default', label: 'Past' };
-}
+export { statusChipProps } from './statusChip';
 
 export function formatRupee(amount) {
   const value = Number(amount);

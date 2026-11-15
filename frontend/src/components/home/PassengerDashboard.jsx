@@ -13,6 +13,7 @@ import Typography from '@mui/material/Typography';
 import ErrorMessage from '../common/ErrorMessage';
 import LoadingBlock from '../common/LoadingBlock';
 import { userService } from '../../services/userService';
+import { surfaceBorderRadius } from '../../theme/surfaceRadius';
 
 function outlinedChipHover(color) {
   return (theme) => {
@@ -72,7 +73,7 @@ export default function PassengerDashboard() {
     <Paper
       variant="outlined"
       sx={(theme) => ({
-        borderRadius: `${theme.shape.borderRadius * 3}px`,
+        borderRadius: surfaceBorderRadius,
         p: 3,
         borderColor: 'divider',
       })}

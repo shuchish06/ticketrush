@@ -11,6 +11,7 @@ import Typography from '@mui/material/Typography';
 import StatusChip from './StatusChip';
 import { formatDepartureParts } from '../../utils/format';
 import { formatRupee, modeLabel } from '../../utils/bookingUi';
+import { surfaceBorderRadius } from '../../theme/surfaceRadius';
 
 export default function BookingCard({ booking, listStatus }) {
   const { time, date } = formatDepartureParts(booking.departure_time);
@@ -28,7 +29,7 @@ export default function BookingCard({ booking, listStatus }) {
       sx={(theme) => ({
         p: 2.5,
         borderColor: 'divider',
-        borderRadius: '1rem',
+        borderRadius: surfaceBorderRadius,
         transition: 'border-color 150ms, box-shadow 150ms',
         '&:hover': {
           borderColor: 'primary.main',

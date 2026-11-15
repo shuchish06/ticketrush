@@ -1,17 +1,48 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import Navbar from '../../components/layout/Navbar';
-import PageContainer from '../../components/layout/PageContainer';
-import Button from '../../components/common/Button';
+import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import LinearProgress from '@mui/material/LinearProgress';
+import MenuItem from '@mui/material/MenuItem';
+import Paper from '@mui/material/Paper';
+import Skeleton from '@mui/material/Skeleton';
+import Stack from '@mui/material/Stack';
+import TableBody from '@mui/material/TableBody';
+import TableCell from '@mui/material/TableCell';
+import TableHead from '@mui/material/TableHead';
+import TableRow from '@mui/material/TableRow';
+import TextField from '@mui/material/TextField';
+import Typography from '@mui/material/Typography';
+import AddIcon from '@mui/icons-material/Add';
+import DirectionsBusIcon from '@mui/icons-material/DirectionsBus';
+import TrainIcon from '@mui/icons-material/Train';
+import AdminLayout from '../../components/admin/AdminLayout';
+import AdminConfirmDialog from '../../components/admin/AdminConfirmDialog';
+import AdminStatusChip from '../../components/admin/AdminStatusChip';
+import DataTableCard from '../../components/admin/DataTableCard';
+import TablePaginationBar from '../../components/admin/TablePaginationBar';
+import {
+  tableBodyCellSx,
+  tableHeadCellSx,
+  tableRowHoverSx,
+} from '../../components/admin/adminTableStyles';
 import ErrorMessage from '../../components/common/ErrorMessage';
-import EmptyState from '../../components/common/EmptyState';
-import LoadingBlock from '../../components/common/LoadingBlock';
 import Notice from '../../components/common/Notice';
-import Pagination, { PAGE_SIZE } from '../../components/common/Pagination';
-import ConfirmDialog from '../../components/common/ConfirmDialog';
-import StatusBadge from '../../components/common/StatusBadge';
+import { PAGE_SIZE } from '../../components/common/Pagination';
 import { adminService } from '../../services/adminService';
-import { formatWhen } from '../../utils/format';
+import { formatDepartureParts } from '../../utils/format';
+import { formatRupee, modeLabel } from '../../utils/bookingUi';
+import { surfaceBorderRadius } from '../../theme/surfaceRadius';
+
+const filterPaperSx = () => ({
+  borderRadius: surfaceBorderRadius,
+  p: 3,
+  display: 'flex',
+  flexWrap: 'wrap',
+  gap: 2,
+  alignItems: 'flex-end',
+  mb: 3,
+});
 
 export default function TripsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -66,6 +97,8 @@ export default function TripsPage() {
     setSearchParams(params);
   };
 
+  const clearFilters = () => setSearchParams(new URLSearchParams());
+
   const removeTrip = async () => {
     if (!pending) return;
     setRemoving(true);
@@ -91,131 +124,171 @@ export default function TripsPage() {
   };
 
   const items = data?.items || [];
+  const total = data?.total || items.length;
+  const hasFilters = Boolean(filters.mode || filters.status || filters.route_id || filters.date);
 
   return (
-    <>
-      <Navbar />
-      <main style={{ flex: 1, paddingTop: '2rem', paddingBottom: '2rem' }}>
-        <PageContainer>
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
-            <h1 style={{ fontSize: '1.5rem', marginBottom: '1rem' }}>Trips</h1>
-            <Link to="/admin/trips/new">New trip</Link>
-          </div>
-          <form onSubmit={apply} style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem', alignItems: 'flex-end' }}>
-            <div>
-              <label htmlFor="trip-mode">Mode</label>
-              <select id="trip-mode" name="mode" defaultValue={filters.mode}>
-                <option value="">All</option>
-                <option value="bus">Bus</option>
-                <option value="train">Train</option>
-              </select>
-            </div>
-            <div>
-              <label htmlFor="trip-status">Status</label>
-              <select id="trip-status" name="status" defaultValue={filters.status}>
-                <option value="">All</option>
-                <option value="scheduled">Scheduled</option>
-                <option value="cancelled">Cancelled</option>
-              </select>
-            </div>
-            <div>
-              <label htmlFor="trip-route">Route</label>
-              <select id="trip-route" name="route_id" defaultValue={filters.route_id}>
-                <option value="">All</option>
-                {routes.map((route) => (
-                  <option key={route.id} value={route.id}>
-                    {route.origin} → {route.destination}
-                  </option>
+    <AdminLayout>
+      <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={2} sx={{ mb: 3 }}>
+        <Typography variant="h4" component="h1" fontWeight={700} color="text.primary">
+          Trips
+        </Typography>
+        <Button component={RouterLink} to="/admin/trips/new" variant="contained" size="large" startIcon={<AddIcon />}>
+          New trip
+        </Button>
+      </Stack>
+
+      <Paper component="form" onSubmit={apply} variant="outlined" sx={filterPaperSx}>
+        <TextField select label="Mode" name="mode" defaultValue={filters.mode} sx={{ minWidth: 140 }}>
+          <MenuItem value="">All</MenuItem>
+          <MenuItem value="bus">Bus</MenuItem>
+          <MenuItem value="train">Train</MenuItem>
+        </TextField>
+        <TextField select label="Status" name="status" defaultValue={filters.status} sx={{ minWidth: 160 }}>
+          <MenuItem value="">All</MenuItem>
+          <MenuItem value="scheduled">Scheduled</MenuItem>
+          <MenuItem value="cancelled">Cancelled</MenuItem>
+        </TextField>
+        <TextField select label="Route" name="route_id" defaultValue={filters.route_id} sx={{ minWidth: 220 }}>
+          <MenuItem value="">All</MenuItem>
+          {routes.map((route) => (
+            <MenuItem key={route.id} value={route.id}>
+              {route.origin} → {route.destination}
+            </MenuItem>
+          ))}
+        </TextField>
+        <TextField label="Date" name="date" type="date" defaultValue={filters.date} InputLabelProps={{ shrink: true }} />
+        <Button type="submit" variant="contained" size="large" sx={{ minHeight: 56 }}>
+          Filter
+        </Button>
+      </Paper>
+
+      <Notice message={notice} />
+      {error && <ErrorMessage message={error} onRetry={load} />}
+
+      {loading && (
+        <Skeleton variant="rounded" height={320} sx={{ borderRadius: surfaceBorderRadius }} />
+      )}
+
+      {!loading && !error && items.length === 0 && (
+        <Box sx={{ textAlign: 'center', py: 6 }}>
+          <Typography variant="body1" color="text.secondary" sx={{ mb: 2 }}>
+            No trips match these filters.
+          </Typography>
+          {hasFilters && (
+            <Button variant="outlined" onClick={clearFilters}>
+              Clear filters
+            </Button>
+          )}
+        </Box>
+      )}
+
+      {!loading && items.length > 0 && (
+        <>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            {total} {total === 1 ? 'trip' : 'trips'}
+          </Typography>
+          <DataTableCard aria-label="Trips">
+            <TableHead>
+              <TableRow>
+                {['Route', 'When', 'Class', 'Price', 'Seats', 'Status', ''].map((heading) => (
+                  <TableCell key={heading || 'actions'} component="th" scope="col" sx={tableHeadCellSx}>
+                    {heading}
+                  </TableCell>
                 ))}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="trip-date">Date</label>
-              <input id="trip-date" name="date" type="date" defaultValue={filters.date} />
-            </div>
-            <Button type="submit">Filter</Button>
-          </form>
-          <Notice message={notice} />
-          {error && <ErrorMessage message={error} onRetry={load} />}
-          <LoadingBlock active={loading} />
-          {!loading && !error && items.length === 0 && <EmptyState message="No trips match these filters." />}
-          {!loading && items.length > 0 && (
-            <div style={{ overflowX: 'auto' }}>
-              <p style={{ color: 'var(--color-muted)', marginTop: 0, marginBottom: '0.75rem' }}>
-                {data.total || items.length} {(data.total || items.length) === 1 ? 'trip' : 'trips'}
-              </p>
-              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                <thead>
-                  <tr>
-                    {['Route', 'When', 'Class', 'Price', 'Seats', 'Status', ''].map((heading) => (
-                      <th key={heading} style={{ textAlign: 'left', padding: '0.5rem', borderBottom: '1px solid var(--color-border)' }}>
-                        {heading}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.map((trip) => (
-                    <tr key={trip.id}>
-                      <td style={{ padding: '0.5rem' }}>
-                        <StatusBadge>{trip.mode}</StatusBadge>{' '}
-                        {trip.origin} → {trip.destination}
-                      </td>
-                      <td style={{ padding: '0.5rem' }}>
-                        {formatWhen(trip.departure_time)}
-                        <div style={{ color: 'var(--color-muted)', fontSize: '0.85rem' }}>
-                          {formatWhen(trip.arrival_time)}
-                        </div>
-                      </td>
-                      <td style={{ padding: '0.5rem' }}>{trip.vehicle_class || '—'}</td>
-                      <td style={{ padding: '0.5rem' }}>₹{Number(trip.price).toFixed(2)}</td>
-                      <td style={{ padding: '0.5rem' }}>{trip.seats_booked}/{trip.total_seats}</td>
-                      <td style={{ padding: '0.5rem' }}><StatusBadge>{trip.status}</StatusBadge></td>
-                      <td style={{ padding: '0.5rem' }}>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {items.map((trip) => {
+                const departure = formatDepartureParts(trip.departure_time);
+                const arrival = trip.arrival_time ? formatDepartureParts(trip.arrival_time) : null;
+                const booked = trip.seats_booked ?? 0;
+                const seatTotal = trip.total_seats ?? 0;
+                const seatPct = seatTotal > 0 ? Math.min(100, (booked / seatTotal) * 100) : 0;
+                const ModeIcon = trip.mode === 'train' ? TrainIcon : DirectionsBusIcon;
+
+                return (
+                  <TableRow key={trip.id} sx={tableRowHoverSx}>
+                    <TableCell sx={tableBodyCellSx}>
+                      <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                        <ModeIcon fontSize="small" color="action" aria-hidden />
+                        <AdminStatusChip status={trip.mode} label={modeLabel(trip.mode)} />
+                        <Typography component="span" fontWeight={600}>
+                          {trip.origin} → {trip.destination}
+                        </Typography>
+                      </Stack>
+                    </TableCell>
+                    <TableCell sx={tableBodyCellSx}>
+                      <Typography fontWeight={600}>{departure.time}</Typography>
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        {departure.date}
+                      </Typography>
+                      {arrival && (
+                        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                          Arrives {arrival.time} · {arrival.date}
+                        </Typography>
+                      )}
+                    </TableCell>
+                    <TableCell sx={tableBodyCellSx}>{trip.vehicle_class || '—'}</TableCell>
+                    <TableCell sx={tableBodyCellSx}>{formatRupee(trip.price)}</TableCell>
+                    <TableCell sx={{ ...tableBodyCellSx, minWidth: 140 }}>
+                      <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.5 }}>
+                        {booked} / {seatTotal}
+                      </Typography>
+                      <LinearProgress variant="determinate" value={seatPct} />
+                    </TableCell>
+                    <TableCell sx={tableBodyCellSx}>
+                      <AdminStatusChip status={trip.status} />
+                    </TableCell>
+                    <TableCell sx={tableBodyCellSx}>
+                      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                         <Button
-                          type="button"
-                          variant="secondary"
+                          size="small"
+                          variant="outlined"
                           onClick={() => navigate(`/admin/trips/${trip.id}`, { state: { trip } })}
                         >
                           Summary
-                        </Button>{' '}
-                        <Button type="button" variant="secondary" onClick={() => setPending(trip)}>
+                        </Button>
+                        <Button size="small" variant="outlined" color="error" onClick={() => setPending(trip)}>
                           Remove
                         </Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <Pagination
-                page={data.page || Number(filters.page)}
-                total={data.total || 0}
-                limit={data.limit || PAGE_SIZE}
-                onPageChange={(nextPage) => {
-                  const params = new URLSearchParams(searchParams);
-                  if (nextPage > 1) params.set('page', String(nextPage));
-                  else params.delete('page');
-                  setSearchParams(params);
-                }}
-              />
-            </div>
-          )}
-        </PageContainer>
-      </main>
-      <ConfirmDialog
+                      </Stack>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </DataTableCard>
+          <TablePaginationBar
+            page={data.page || Number(filters.page)}
+            total={data.total || 0}
+            limit={data.limit || PAGE_SIZE}
+            onPageChange={(nextPage) => {
+              const params = new URLSearchParams(searchParams);
+              if (nextPage > 1) params.set('page', String(nextPage));
+              else params.delete('page');
+              setSearchParams(params);
+            }}
+          />
+        </>
+      )}
+
+      <AdminConfirmDialog
         open={Boolean(pending)}
         title="Remove this trip?"
         message={
           pending
-            ? `${pending.origin} → ${pending.destination} on ${formatWhen(pending.departure_time)} will be deleted, including its seats and bookings. Cancelled trips are included. After every trip on a route is removed, that route can be deleted.`
+            ? `${pending.origin} → ${pending.destination} on ${formatDepartureParts(pending.departure_time).date} · ${formatDepartureParts(pending.departure_time).time} will be deleted, including its seats and bookings. Cancelled trips are included. After every trip on a route is removed, that route can be deleted.`
             : ''
         }
         confirmLabel="Remove trip"
+        cancelLabel="Keep trip"
+        destructive
         busy={removing}
         onConfirm={removeTrip}
         onCancel={() => setPending(null)}
       />
-      <ConfirmDialog
+      <AdminConfirmDialog
         open={Boolean(blocked)}
         alert
         title={blocked?.title || 'This cannot be done'}
@@ -223,6 +296,6 @@ export default function TripsPage() {
         confirmLabel="OK"
         onCancel={() => setBlocked(null)}
       />
-    </>
+    </AdminLayout>
   );
 }
