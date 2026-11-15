@@ -3,6 +3,8 @@ import { useSearchParams } from 'react-router-dom';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Checkbox from '@mui/material/Checkbox';
+import IconButton from '@mui/material/IconButton';
+import InputAdornment from '@mui/material/InputAdornment';
 import MenuItem from '@mui/material/MenuItem';
 import Paper from '@mui/material/Paper';
 import Skeleton from '@mui/material/Skeleton';
@@ -13,9 +15,13 @@ import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
+import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import PowerSettingsNewIcon from '@mui/icons-material/PowerSettingsNew';
+import SearchIcon from '@mui/icons-material/Search';
+
 import AdminLayout from '../../components/admin/AdminLayout';
 import AdminConfirmDialog from '../../components/admin/AdminConfirmDialog';
-import AdminStatusChip from '../../components/admin/AdminStatusChip';
 import DataTableCard from '../../components/admin/DataTableCard';
 import TablePaginationBar from '../../components/admin/TablePaginationBar';
 import {
@@ -37,11 +43,70 @@ const EMPTY_ROUTE = {
   mode: 'bus',
 };
 
-const filterPaperSx = () => ({
+const COMMON_CITY_CODES = {
+  jaipur: 'JAI',
+  delhi: 'DEL',
+  'new delhi': 'NDLS',
+  bengaluru: 'BLR',
+  bangalore: 'BLR',
+  chennai: 'MAA',
+  mumbai: 'BOM',
+  kolkata: 'CCU',
+  patna: 'PAT',
+  lucknow: 'LKO',
+  pune: 'PNQ',
+  ahmedabad: 'AMD',
+  hyderabad: 'HYD',
+  chandigarh: 'IXC',
+  agra: 'AGR',
+  varanasi: 'VNS',
+  amritsar: 'ATQ',
+  goa: 'GOI',
+  kochi: 'COK',
+  cochin: 'COK',
+  bhopal: 'BHO',
+  indore: 'IDR',
+  surat: 'ST',
+  kanpur: 'KNP',
+  nagpur: 'NAG',
+  guwahati: 'GAU',
+  visakhapatnam: 'VTZ',
+  vizag: 'VTZ',
+  shimla: 'SLO',
+  manali: 'KUU',
+  dehradun: 'DED',
+};
+
+const cardPaperSx = {
   borderRadius: surfaceBorderRadius,
   p: 3,
-  mb: 3,
-});
+  backgroundColor: '#ffffff',
+  border: '1px solid #E0ECE7',
+  boxShadow: '0 2px 8px rgba(22, 59, 50, 0.04)',
+};
+
+// Select styling ensuring the arrow never exceeds the input boundary
+const selectFieldSx = {
+  '& .MuiSelect-select': {
+    paddingRight: '38px !important',
+    boxSizing: 'border-box',
+    display: 'flex',
+    alignItems: 'center',
+  },
+  '& .MuiSelect-icon': {
+    right: '10px !important',
+    position: 'absolute',
+    pointerEvents: 'none',
+  },
+};
+
+function formatEstTime(km, mode) {
+  const dist = Number(km) || 0;
+  if (dist <= 0) return '—';
+  const speed = mode === 'train' ? 70 : 55;
+  const hours = Math.round(dist / speed);
+  return `~${Math.max(1, hours)} h`;
+}
 
 export default function RoutesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -63,6 +128,11 @@ export default function RoutesPage() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deactivateError, setDeactivateError] = useState('');
   const [blocked, setBlocked] = useState(null);
+
+  // Search & Filter state
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [modeFilter, setModeFilter] = useState('all');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -95,6 +165,17 @@ export default function RoutesPage() {
   useEffect(() => {
     loadLocations();
   }, [loadLocations]);
+
+  // Auto-fill or suggest Code when Location Name changes
+  const handleLocationNameChange = (val) => {
+    const clean = val;
+    const match = COMMON_CITY_CODES[clean.trim().toLowerCase()];
+    setLocationForm((prev) => ({
+      ...prev,
+      name: clean,
+      code: match || (clean.trim().length >= 3 ? clean.trim().slice(0, 3).toUpperCase() : prev.code),
+    }));
+  };
 
   const addLocation = async (event) => {
     event.preventDefault();
@@ -191,14 +272,14 @@ export default function RoutesPage() {
   };
 
   const togglePage = () => {
-    const pageIds = new Set(items.map((route) => route.id));
-    const allSelected = items.every((route) => selected.some((item) => item.id === route.id));
+    const pageIds = new Set(filteredItems.map((route) => route.id));
+    const allSelected = filteredItems.every((route) => selected.some((item) => item.id === route.id));
     setSelected((current) => {
       if (allSelected) return current.filter((item) => !pageIds.has(item.id));
       const kept = current.filter((item) => !pageIds.has(item.id));
       return [
         ...kept,
-        ...items.map((route) => ({
+        ...filteredItems.map((route) => ({
           id: route.id,
           origin: route.origin,
           destination: route.destination,
@@ -249,145 +330,319 @@ export default function RoutesPage() {
 
   const placeKind = routeForm.mode === 'train' ? 'station' : 'city';
   const placeOptions = locations.filter((location) => (location.kind || 'city') === placeKind);
-  const placeLabel = placeKind === 'station' ? 'station' : 'city';
 
   const items = data?.items || [];
-  const pageSelected = items.length > 0 && items.every((route) => selected.some((item) => item.id === route.id));
+
+  // Filter items based on real-time search & dropdown filters
+  const filteredItems = items.filter((route) => {
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim();
+      const match =
+        route.origin.toLowerCase().includes(q) ||
+        route.destination.toLowerCase().includes(q);
+      if (!match) return false;
+    }
+    if (statusFilter === 'active' && !route.is_active) return false;
+    if (statusFilter === 'inactive' && route.is_active) return false;
+    if (modeFilter !== 'all' && route.mode !== modeFilter) return false;
+    return true;
+  });
+
+  const pageSelected =
+    filteredItems.length > 0 &&
+    filteredItems.every((route) => selected.some((item) => item.id === route.id));
 
   return (
     <AdminLayout>
-      <Typography variant="h4" component="h1" fontWeight={700} color="text.primary" sx={{ mb: 3 }}>
-        Routes
-      </Typography>
+      <Box sx={{ mb: 3 }}>
+        <Typography variant="h4" component="h1" fontWeight={700} color="text.primary" sx={{ mb: 0.5 }}>
+          Routes
+        </Typography>
+        <Typography variant="body1" color="text.secondary">
+          Manage the cities, stations and routes travellers can book.
+        </Typography>
+      </Box>
 
       <Notice message={notice} />
       {deactivateError && <ErrorMessage message={deactivateError} />}
 
-      <Paper component="form" onSubmit={addLocation} variant="outlined" sx={filterPaperSx}>
-        <Typography variant="h6" fontWeight={700} color="text.primary" sx={{ width: '100%', mb: 1 }}>
-          Add a city or station
-        </Typography>
-        {locationError && <ErrorMessage message={locationError} />}
-        <Stack direction="row" flexWrap="wrap" gap={2} alignItems="flex-end" sx={{ width: '100%' }}>
-          <TextField
-            label="Name"
-            value={locationForm.name}
-            onChange={(event) => setLocationForm((form) => ({ ...form, name: event.target.value }))}
-            required
-            sx={{ flex: '1 1 180px', minWidth: 180 }}
-          />
-          <TextField
-            select
-            label="Kind"
-            value={locationForm.kind}
-            onChange={(event) => setLocationForm((form) => ({ ...form, kind: event.target.value }))}
-            sx={{ minWidth: 140 }}
-          >
-            <MenuItem value="city">City</MenuItem>
-            <MenuItem value="station">Station</MenuItem>
-          </TextField>
-          <TextField
-            label="Code"
-            value={locationForm.code}
-            inputProps={{ maxLength: 12 }}
-            onChange={(event) => setLocationForm((form) => ({ ...form, code: event.target.value }))}
-            sx={{ minWidth: 120 }}
-          />
-          <Button type="submit" variant="contained" size="large" disabled={saving} sx={{ minHeight: 56 }}>
-            Add location
-          </Button>
-        </Stack>
-      </Paper>
+      {/* TOP SECTION: Adjacent 2-Column Responsive Card Grid */}
+      <Box
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: { xs: '1fr', lg: '1fr 1.55fr' },
+          gap: 3,
+          mb: 4,
+          alignItems: 'start',
+        }}
+      >
+        {/* CARD 1: Add a city or station */}
+        <Paper component="form" onSubmit={addLocation} variant="outlined" sx={cardPaperSx}>
+          <Typography variant="h6" fontWeight={700} color="text.primary" sx={{ mb: 0.25 }}>
+            Add a city or station
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            Step 1: add locations first, then link them as routes.
+          </Typography>
 
-      <Paper component="form" onSubmit={saveRoute} variant="outlined" sx={filterPaperSx}>
-        <Typography variant="h6" fontWeight={700} color="text.primary" sx={{ width: '100%', mb: 1 }}>
-          {editingId ? 'Edit route' : 'Add a route'}
-        </Typography>
-        {routeError && <ErrorMessage message={routeError} />}
-        {locationsError && <ErrorMessage message={locationsError} onRetry={loadLocations} />}
-        <Stack direction="row" flexWrap="wrap" gap={2} alignItems="flex-end" sx={{ width: '100%' }}>
-          <TextField
-            select
-            label="Origin"
-            value={routeForm.origin}
-            onChange={(event) => setRouteForm((form) => ({ ...form, origin: event.target.value }))}
-            required
-            sx={{ flex: '1 1 160px', minWidth: 160 }}
-          >
-            <MenuItem value="">{`Select a ${placeLabel}`}</MenuItem>
-            {placeOptions.map((location) => (
-              <MenuItem key={`origin-${location.id}`} value={location.name}>
-                {location.name}
-              </MenuItem>
-            ))}
-          </TextField>
-          <TextField
-            select
-            label="Destination"
-            value={routeForm.destination}
-            onChange={(event) => setRouteForm((form) => ({ ...form, destination: event.target.value }))}
-            required
-            sx={{ flex: '1 1 160px', minWidth: 160 }}
-          >
-            <MenuItem value="">{`Select a ${placeLabel}`}</MenuItem>
-            {placeOptions.map((location) => (
-              <MenuItem key={`destination-${location.id}`} value={location.name}>
-                {location.name}
-              </MenuItem>
-            ))}
-          </TextField>
-          <TextField
-            label="Distance (km)"
-            type="number"
-            inputProps={{ min: 1 }}
-            value={routeForm.distance_km}
-            onChange={(event) => setRouteForm((form) => ({ ...form, distance_km: event.target.value }))}
-            required
-            sx={{ minWidth: 140 }}
-          />
-          <TextField
-            select
-            label="Mode"
-            value={routeForm.mode}
-            onChange={(event) => {
-              const mode = event.target.value;
-              const kind = mode === 'train' ? 'station' : 'city';
-              const allowed = new Set(
-                locations
-                  .filter((location) => (location.kind || 'city') === kind)
-                  .map((location) => location.name),
-              );
-              setRouteForm((form) => ({
-                ...form,
-                mode,
-                origin: allowed.has(form.origin) ? form.origin : '',
-                destination: allowed.has(form.destination) ? form.destination : '',
-              }));
-            }}
-            sx={{ minWidth: 120 }}
-          >
-            <MenuItem value="bus">Bus</MenuItem>
-            <MenuItem value="train">Train</MenuItem>
-          </TextField>
-          <Button type="submit" variant="contained" size="large" disabled={saving} sx={{ minHeight: 56 }}>
-            {editingId ? 'Save route' : 'Add route'}
-          </Button>
-          {editingId && (
+          {locationError && <ErrorMessage message={locationError} />}
+
+          <Stack spacing={2}>
+            <Box>
+              <Typography variant="caption" fontWeight={600} color="text.secondary" sx={{ mb: 0.5, display: 'block' }}>
+                Name *
+              </Typography>
+              <TextField
+                placeholder="e.g. Jaipur"
+                value={locationForm.name}
+                onChange={(e) => handleLocationNameChange(e.target.value)}
+                required
+                fullWidth
+                size="small"
+              />
+            </Box>
+
+            <Stack direction="row" spacing={2}>
+              <Box sx={{ flex: '1 1 50%' }}>
+                <Typography variant="caption" fontWeight={600} color="text.secondary" sx={{ mb: 0.5, display: 'block' }}>
+                  Kind
+                </Typography>
+                <TextField
+                  select
+                  value={locationForm.kind}
+                  onChange={(e) => setLocationForm((form) => ({ ...form, kind: e.target.value }))}
+                  fullWidth
+                  size="small"
+                  sx={selectFieldSx}
+                >
+                  <MenuItem value="city">City</MenuItem>
+                  <MenuItem value="station">Station</MenuItem>
+                </TextField>
+              </Box>
+
+              <Box sx={{ flex: '1 1 50%' }}>
+                <Typography variant="caption" fontWeight={600} color="text.secondary" sx={{ mb: 0.5, display: 'block' }}>
+                  Code
+                </Typography>
+                <TextField
+                  placeholder="e.g. JAI"
+                  value={locationForm.code}
+                  inputProps={{ maxLength: 12, list: 'city-code-list' }}
+                  onChange={(e) => setLocationForm((form) => ({ ...form, code: e.target.value.toUpperCase() }))}
+                  fullWidth
+                  size="small"
+                />
+                <datalist id="city-code-list">
+                  {Object.entries(COMMON_CITY_CODES).map(([cityName, code]) => (
+                    <option key={code} value={code}>
+                      {cityName.toUpperCase()} ({code})
+                    </option>
+                  ))}
+                </datalist>
+              </Box>
+            </Stack>
+
             <Button
-              type="button"
-              variant="outlined"
-              size="large"
-              onClick={() => {
-                setEditingId(null);
-                setRouteForm(EMPTY_ROUTE);
-                setRouteError('');
+              type="submit"
+              variant="contained"
+              size="medium"
+              disabled={saving}
+              sx={{
+                mt: 1,
+                py: 1.1,
+                backgroundColor: '#2B7A68',
+                '&:hover': { backgroundColor: '#216354' },
+                borderRadius: '8px',
+                fontWeight: 600,
+                textTransform: 'none',
               }}
             >
-              Cancel edit
+              Add location
             </Button>
-          )}
-        </Stack>
-      </Paper>
+          </Stack>
+        </Paper>
+
+        {/* CARD 2: Add a route */}
+        <Paper component="form" onSubmit={saveRoute} variant="outlined" sx={cardPaperSx}>
+          <Typography variant="h6" fontWeight={700} color="text.primary" sx={{ mb: 0.25 }}>
+            {editingId ? 'Edit route' : 'Add a route'}
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            Step 2: connect two locations with distance and travel mode.
+          </Typography>
+
+          {routeError && <ErrorMessage message={routeError} />}
+          {locationsError && <ErrorMessage message={locationsError} onRetry={loadLocations} />}
+
+          <Stack spacing={2}>
+            {/* ROW 1: Origin, Swap Button, Destination */}
+            <Stack direction="row" spacing={1.5} alignItems="center">
+              <Box sx={{ flex: 1 }}>
+                <Typography variant="caption" fontWeight={600} color="text.secondary" sx={{ mb: 0.5, display: 'block' }}>
+                  Origin *
+                </Typography>
+                <TextField
+                  select
+                  value={routeForm.origin}
+                  onChange={(e) => setRouteForm((form) => ({ ...form, origin: e.target.value }))}
+                  required
+                  fullWidth
+                  size="small"
+                  sx={selectFieldSx}
+                  SelectProps={{
+                    displayEmpty: true,
+                    renderValue: (val) => val || <span style={{ color: '#9E9E9E' }}>Select origin</span>,
+                  }}
+                >
+                  <MenuItem value="" disabled>Select origin</MenuItem>
+                  {placeOptions.map((location) => (
+                    <MenuItem key={`origin-${location.id}`} value={location.name}>
+                      {location.name}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              </Box>
+
+              {/* Swap Button (⇄) */}
+              <IconButton
+                type="button"
+                onClick={() => {
+                  setRouteForm((prev) => ({
+                    ...prev,
+                    origin: prev.destination,
+                    destination: prev.origin,
+                  }));
+                }}
+                title="Swap origin and destination"
+                sx={{
+                  mt: 2.2,
+                  border: '1.5px solid #D1E1DA',
+                  borderRadius: '8px',
+                  width: 40,
+                  height: 40,
+                  color: '#2B7A68',
+                  flexShrink: 0,
+                  '&:hover': { backgroundColor: '#EDF6F3', borderColor: '#2B7A68' },
+                }}
+              >
+                <SwapHorizIcon fontSize="small" />
+              </IconButton>
+
+              <Box sx={{ flex: 1 }}>
+                <Typography variant="caption" fontWeight={600} color="text.secondary" sx={{ mb: 0.5, display: 'block' }}>
+                  Destination *
+                </Typography>
+                <TextField
+                  select
+                  value={routeForm.destination}
+                  onChange={(e) => setRouteForm((form) => ({ ...form, destination: e.target.value }))}
+                  required
+                  fullWidth
+                  size="small"
+                  sx={selectFieldSx}
+                  SelectProps={{
+                    displayEmpty: true,
+                    renderValue: (val) => val || <span style={{ color: '#9E9E9E' }}>Select destination</span>,
+                  }}
+                >
+                  <MenuItem value="" disabled>Select destination</MenuItem>
+                  {placeOptions.map((location) => (
+                    <MenuItem key={`dest-${location.id}`} value={location.name}>
+                      {location.name}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              </Box>
+            </Stack>
+
+            {/* ROW 2: Distance, Mode, Submit Button inline */}
+            <Stack direction="row" spacing={2} alignItems="flex-end">
+              <Box sx={{ flex: 1 }}>
+                <Typography variant="caption" fontWeight={600} color="text.secondary" sx={{ mb: 0.5, display: 'block' }}>
+                  Distance (km) *
+                </Typography>
+                <TextField
+                  type="number"
+                  inputProps={{ min: 1 }}
+                  placeholder="e.g. 285"
+                  value={routeForm.distance_km}
+                  onChange={(e) => setRouteForm((form) => ({ ...form, distance_km: e.target.value }))}
+                  required
+                  fullWidth
+                  size="small"
+                />
+              </Box>
+
+              <Box sx={{ flex: 1 }}>
+                <Typography variant="caption" fontWeight={600} color="text.secondary" sx={{ mb: 0.5, display: 'block' }}>
+                  Mode
+                </Typography>
+                <TextField
+                  select
+                  value={routeForm.mode}
+                  onChange={(event) => {
+                    const mode = event.target.value;
+                    const kind = mode === 'train' ? 'station' : 'city';
+                    const allowed = new Set(
+                      locations
+                        .filter((loc) => (loc.kind || 'city') === kind)
+                        .map((loc) => loc.name),
+                    );
+                    setRouteForm((form) => ({
+                      ...form,
+                      mode,
+                      origin: allowed.has(form.origin) ? form.origin : '',
+                      destination: allowed.has(form.destination) ? form.destination : '',
+                    }));
+                  }}
+                  fullWidth
+                  size="small"
+                  sx={selectFieldSx}
+                >
+                  <MenuItem value="bus">Bus</MenuItem>
+                  <MenuItem value="train">Train</MenuItem>
+                </TextField>
+              </Box>
+
+              <Button
+                type="submit"
+                variant="contained"
+                size="medium"
+                disabled={saving}
+                sx={{
+                  py: 1,
+                  px: 3,
+                  minHeight: 40,
+                  backgroundColor: '#2B7A68',
+                  '&:hover': { backgroundColor: '#216354' },
+                  borderRadius: '8px',
+                  fontWeight: 600,
+                  textTransform: 'none',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {editingId ? 'Save route' : 'Add route'}
+              </Button>
+
+              {editingId && (
+                <Button
+                  type="button"
+                  variant="outlined"
+                  size="medium"
+                  onClick={() => {
+                    setEditingId(null);
+                    setRouteForm(EMPTY_ROUTE);
+                    setRouteError('');
+                  }}
+                  sx={{ minHeight: 40, borderRadius: '8px', textTransform: 'none' }}
+                >
+                  Cancel
+                </Button>
+              )}
+            </Stack>
+          </Stack>
+        </Paper>
+      </Box>
 
       {error && <ErrorMessage message={error} onRetry={load} />}
 
@@ -405,27 +660,86 @@ export default function RoutesPage() {
 
       {!loading && items.length > 0 && (
         <>
+          {/* SEARCH & FILTER BAR (ABOVE TABLE) */}
           <Stack
             direction="row"
-            justifyContent="space-between"
+            spacing={2}
             alignItems="center"
             flexWrap="wrap"
-            gap={2}
-            sx={{ mb: 2 }}
+            sx={{ mb: 2, gap: 1.5 }}
           >
-            <Typography variant="body2" color="text.secondary">
-              {selected.length === 0 ? 'Select routes to delete them.' : `${selected.length} selected`}
+            {/* Search Input */}
+            <TextField
+              size="small"
+              placeholder="Search origin or destination"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              sx={{
+                flex: '1 1 260px',
+                minWidth: 220,
+                backgroundColor: '#ffffff',
+                borderRadius: '8px',
+              }}
+              InputProps={{
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <SearchIcon fontSize="small" sx={{ color: 'text.secondary' }} />
+                  </InputAdornment>
+                ),
+              }}
+            />
+
+            {/* Status Filter Dropdown */}
+            <TextField
+              select
+              size="small"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              sx={{ minWidth: 140, backgroundColor: '#ffffff', borderRadius: '8px', ...selectFieldSx }}
+            >
+              <MenuItem value="all">All statuses</MenuItem>
+              <MenuItem value="active">Active</MenuItem>
+              <MenuItem value="inactive">Inactive</MenuItem>
+            </TextField>
+
+            {/* Mode Filter Dropdown */}
+            <TextField
+              select
+              size="small"
+              value={modeFilter}
+              onChange={(e) => setModeFilter(e.target.value)}
+              sx={{ minWidth: 130, backgroundColor: '#ffffff', borderRadius: '8px', ...selectFieldSx }}
+            >
+              <MenuItem value="all">All modes</MenuItem>
+              <MenuItem value="bus">Bus</MenuItem>
+              <MenuItem value="train">Train</MenuItem>
+            </TextField>
+
+            {/* Selected Count & Delete Selected */}
+            <Typography variant="body2" color="text.secondary" sx={{ ml: 'auto', whiteSpace: 'nowrap' }}>
+              {selected.length} selected
             </Typography>
+
             <Button
               variant="outlined"
-              color="error"
+              color="inherit"
               disabled={selected.length === 0 || saving}
               onClick={() => setConfirmDelete(true)}
+              size="small"
+              sx={{
+                borderColor: '#D0DCD6',
+                color: selected.length > 0 ? '#D32F2F' : 'text.disabled',
+                borderRadius: '8px',
+                textTransform: 'none',
+                minHeight: 36,
+                px: 2,
+              }}
             >
               Delete selected
             </Button>
           </Stack>
 
+          {/* TABLE */}
           <DataTableCard aria-label="Routes">
             <TableHead>
               <TableRow>
@@ -438,61 +752,140 @@ export default function RoutesPage() {
                     onChange={togglePage}
                   />
                 </TableCell>
-                {['Origin', 'Destination', 'Km', 'Mode', 'Status', ''].map((heading) => (
-                  <TableCell key={heading || 'actions'} component="th" scope="col" sx={tableHeadCellSx}>
-                    {heading}
-                  </TableCell>
-                ))}
+                <TableCell component="th" scope="col" sx={tableHeadCellSx}>ROUTE</TableCell>
+                <TableCell component="th" scope="col" sx={tableHeadCellSx}>DISTANCE</TableCell>
+                <TableCell component="th" scope="col" sx={tableHeadCellSx}>EST. TIME</TableCell>
+                <TableCell component="th" scope="col" sx={tableHeadCellSx}>MODE</TableCell>
+                <TableCell component="th" scope="col" sx={tableHeadCellSx}>STATUS</TableCell>
+                <TableCell component="th" scope="col" sx={{ ...tableHeadCellSx, textAlign: 'right' }}></TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
-              {items.map((route) => (
-                <TableRow key={route.id} selected={selected.some((item) => item.id === route.id)} sx={tableRowHoverSx}>
-                  <TableCell padding="checkbox" sx={tableBodyCellSx}>
-                    <Checkbox
-                      size="small"
-                      aria-label={`Select ${route.origin} to ${route.destination}`}
-                      checked={selected.some((item) => item.id === route.id)}
-                      onChange={() => toggleSelected(route)}
-                    />
-                  </TableCell>
-                  <TableCell sx={tableBodyCellSx}>{route.origin}</TableCell>
-                  <TableCell sx={tableBodyCellSx}>{route.destination}</TableCell>
-                  <TableCell sx={tableBodyCellSx}>{route.distance_km}</TableCell>
-                  <TableCell sx={tableBodyCellSx}>{modeLabel(route.mode)}</TableCell>
-                  <TableCell sx={tableBodyCellSx}>
-                    <AdminStatusChip status={route.is_active ? 'active' : 'inactive'} />
-                  </TableCell>
-                  <TableCell sx={{ ...tableBodyCellSx, whiteSpace: 'nowrap' }}>
-                    <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                      <Button
+              {filteredItems.map((route) => {
+                const isChecked = selected.some((item) => item.id === route.id);
+                return (
+                  <TableRow key={route.id} selected={isChecked} sx={tableRowHoverSx}>
+                    <TableCell padding="checkbox" sx={tableBodyCellSx}>
+                      <Checkbox
                         size="small"
-                        variant="outlined"
-                        onClick={() => {
-                          setEditingId(route.id);
-                          setRouteForm({
-                            origin: route.origin,
-                            destination: route.destination,
-                            distance_km: String(route.distance_km),
-                            mode: route.mode,
-                          });
+                        aria-label={`Select ${route.origin} to ${route.destination}`}
+                        checked={isChecked}
+                        onChange={() => toggleSelected(route)}
+                      />
+                    </TableCell>
+
+                    {/* Combined Route Column */}
+                    <TableCell sx={tableBodyCellSx}>
+                      <Typography variant="body2" sx={{ fontWeight: 700, color: 'text.primary' }}>
+                        {route.origin} <span style={{ color: '#68877E', margin: '0 4px' }}>→</span> {route.destination}
+                      </Typography>
+                    </TableCell>
+
+                    {/* Distance */}
+                    <TableCell sx={tableBodyCellSx}>
+                      <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                        {route.distance_km} km
+                      </Typography>
+                    </TableCell>
+
+                    {/* Est. Time */}
+                    <TableCell sx={tableBodyCellSx}>
+                      <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                        {formatEstTime(route.distance_km, route.mode)}
+                      </Typography>
+                    </TableCell>
+
+                    {/* Mode Pill Badge */}
+                    <TableCell sx={tableBodyCellSx}>
+                      <Box
+                        sx={{
+                          display: 'inline-block',
+                          px: 1.5,
+                          py: 0.35,
+                          borderRadius: '999px',
+                          backgroundColor: '#E8F5F1',
+                          color: '#2B7A68',
+                          fontWeight: 600,
+                          fontSize: '0.8rem',
+                          textTransform: 'capitalize',
                         }}
                       >
-                        Edit
-                      </Button>
-                      {route.is_active ? (
-                        <Button size="small" variant="outlined" onClick={() => setPending(route)}>
-                          Deactivate
-                        </Button>
-                      ) : (
-                        <Button size="small" variant="outlined" disabled={saving} onClick={() => activate(route)}>
-                          Activate
-                        </Button>
-                      )}
-                    </Stack>
-                  </TableCell>
-                </TableRow>
-              ))}
+                        {modeLabel(route.mode)}
+                      </Box>
+                    </TableCell>
+
+                    {/* Status Dot */}
+                    <TableCell sx={tableBodyCellSx}>
+                      <Stack direction="row" spacing={0.9} alignItems="center">
+                        <Box
+                          sx={{
+                            width: 7,
+                            height: 7,
+                            borderRadius: '50%',
+                            backgroundColor: route.is_active ? '#2E7D32' : '#9E9E9E',
+                          }}
+                        />
+                        <Typography
+                          variant="body2"
+                          sx={{
+                            fontWeight: 600,
+                            color: route.is_active ? '#2E7D32' : 'text.secondary',
+                            fontSize: '0.85rem',
+                          }}
+                        >
+                          {route.is_active ? 'Active' : 'Inactive'}
+                        </Typography>
+                      </Stack>
+                    </TableCell>
+
+                    {/* Separated Action Icons */}
+                    <TableCell sx={{ ...tableBodyCellSx, textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      <Stack direction="row" spacing={0.5} justifyContent="flex-end">
+                        <IconButton
+                          size="small"
+                          title="Edit route"
+                          onClick={() => {
+                            setEditingId(route.id);
+                            setRouteForm({
+                              origin: route.origin,
+                              destination: route.destination,
+                              distance_km: String(route.distance_km),
+                              mode: route.mode,
+                            });
+                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                          }}
+                          sx={{
+                            color: '#557B70',
+                            p: 0.75,
+                            '&:hover': { color: '#2B7A68', backgroundColor: '#EDF6F3' },
+                          }}
+                        >
+                          <EditOutlinedIcon fontSize="small" />
+                        </IconButton>
+                        <IconButton
+                          size="small"
+                          title={route.is_active ? 'Deactivate route' : 'Activate route'}
+                          disabled={saving}
+                          onClick={() => {
+                            if (route.is_active) setPending(route);
+                            else activate(route);
+                          }}
+                          sx={{
+                            color: route.is_active ? '#557B70' : '#A0A0A0',
+                            p: 0.75,
+                            '&:hover': {
+                              color: route.is_active ? '#D32F2F' : '#2E7D32',
+                              backgroundColor: '#EDF6F3',
+                            },
+                          }}
+                        >
+                          <PowerSettingsNewIcon fontSize="small" />
+                        </IconButton>
+                      </Stack>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </DataTableCard>
 
@@ -509,6 +902,7 @@ export default function RoutesPage() {
         </>
       )}
 
+      {/* DIALOGS */}
       <AdminConfirmDialog
         open={Boolean(pending)}
         title="Deactivate this route?"
