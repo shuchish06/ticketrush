@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import ErrorMessage from '../common/ErrorMessage';
 import EmptyState from '../common/EmptyState';
 import LoadingBlock from '../common/LoadingBlock';
 import { useAuth } from '../../hooks/useAuth';
 import { useLiveSeats } from '../../hooks/useLiveSeats';
 import { bookingService } from '../../services/bookingService';
+import { isSeatTakenError, seatTakenMessage } from '../../utils/bookingUi';
 import {
   compareSeatNumbers,
   resolveSeatLayout,
@@ -63,9 +64,18 @@ export default function SeatPicker({ trip }) {
   const [bookError, setBookError] = useState('');
   const [loginOpen, setLoginOpen] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
+  const [checkoutSeats, setCheckoutSeats] = useState([]);
 
   const layout = useMemo(() => resolveSeatLayout(seats), [seats]);
   const gridTemplate = useMemo(() => seatGridTemplate(layout), [layout]);
+
+  const takenSeats = useMemo(() => {
+    if (!paymentOpen || checkoutSeats.length === 0) return [];
+    return checkoutSeats.filter((number) => {
+      const seat = seats.find((item) => item.seat_number === number);
+      return !seat || seat.status !== 'free';
+    });
+  }, [paymentOpen, checkoutSeats, seats]);
 
   useEffect(() => {
     setSelected((current) =>
@@ -100,24 +110,52 @@ export default function SeatPicker({ trip }) {
       return;
     }
     setBookError('');
+    setCheckoutSeats([...selected].sort(compareSeatNumbers));
     setPaymentOpen(true);
   };
 
+  const releaseCheckout = useCallback(() => {
+    setPaymentOpen(false);
+    setCheckoutSeats([]);
+    refresh().catch(() => {});
+  }, [refresh]);
+
   const handleConfirmPayment = async () => {
+    const takenNow = checkoutSeats.filter((number) => {
+      const seat = seats.find((item) => item.seat_number === number);
+      return !seat || seat.status !== 'free';
+    });
+    if (checkoutSeats.length === 0 || takenNow.length > 0) {
+      const unavailable = takenNow.length > 0 ? takenNow : checkoutSeats;
+      const err = new Error(seatTakenMessage(unavailable));
+      err.code = 'SEAT_ALREADY_BOOKED';
+      err.takenSeats = unavailable;
+      throw err;
+    }
+
     try {
-      const created = await bookingService.create(
+      return await bookingService.create(
         trip.id,
-        selected.map((number) => ({
+        checkoutSeats.map((number) => ({
           seat_number: number,
           passenger_name: `Seat ${number}`,
         }))
       );
-      return created;
     } catch (err) {
-      if (err.code === 'SEAT_ALREADY_BOOKED' || err.status === 409) {
-        setSelected([]);
-        refresh().catch(() => {});
+      if (!isSeatTakenError(err)) throw err;
+      let latest = seats;
+      try {
+        const data = await refresh();
+        if (Array.isArray(data?.seats)) latest = data.seats;
+      } catch {
+        // Keep the seats already on screen.
       }
+      const taken = checkoutSeats.filter((number) => {
+        const seat = latest.find((item) => item.seat_number === number);
+        return !seat || seat.status !== 'free';
+      });
+      err.code = 'SEAT_ALREADY_BOOKED';
+      err.takenSeats = taken.length > 0 ? taken : [...checkoutSeats];
       throw err;
     }
   };
@@ -261,10 +299,12 @@ export default function SeatPicker({ trip }) {
       </aside>
       <PaymentModal
         open={paymentOpen}
-        onClose={() => setPaymentOpen(false)}
+        onClose={releaseCheckout}
+        onChooseAnotherSeat={releaseCheckout}
         trip={trip}
-        selected={selected}
-        total={total}
+        selected={checkoutSeats}
+        takenSeats={takenSeats}
+        total={price * checkoutSeats.length}
         onConfirmPayment={handleConfirmPayment}
       />
       <LoginPrompt open={loginOpen} onClose={() => setLoginOpen(false)} />

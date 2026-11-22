@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import ErrorMessage from '../common/ErrorMessage';
 import { useToast } from '../../context/ToastContext';
+import { compareSeatNumbers } from '../../utils/seats';
+import { isSeatTakenError, seatTakenMessage } from '../../utils/bookingUi';
 
 function rupee(amount) {
   const number = Number(amount || 0);
@@ -16,8 +18,10 @@ function rupee(amount) {
 export default function PaymentModal({
   open,
   onClose,
+  onChooseAnotherSeat,
   trip,
   selected,
+  takenSeats = [],
   total,
   onConfirmPayment,
 }) {
@@ -32,10 +36,36 @@ export default function PaymentModal({
   const [paying, setPaying] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState('');
+  const [blockedSeats, setBlockedSeats] = useState([]);
   const titleId = useId();
   const onCloseRef = useRef(onClose);
+  const chooseRef = useRef(onChooseAnotherSeat);
+  const announcedRef = useRef('');
 
   onCloseRef.current = onClose;
+  chooseRef.current = onChooseAnotherSeat;
+
+  const unavailable = takenSeats.length > 0 ? takenSeats : blockedSeats;
+  const unavailableKey = unavailable.join('|');
+  const unavailableMessage = seatTakenMessage(unavailable);
+
+  useEffect(() => {
+    if (!open) {
+      announcedRef.current = '';
+      return undefined;
+    }
+    if (!unavailableKey || announcedRef.current === unavailableKey) return undefined;
+    announcedRef.current = unavailableKey;
+    toast.error({
+      title: 'Seat no longer available',
+      message: seatTakenMessage(unavailableKey.split('|')),
+      action: {
+        label: 'Choose another seat',
+        onClick: () => chooseRef.current?.(),
+      },
+    });
+    return undefined;
+  }, [open, unavailableKey, toast]);
 
   useEffect(() => {
     if (!open) {
@@ -44,6 +74,7 @@ export default function PaymentModal({
       setPaying(false);
       setSuccess(false);
       setError('');
+      setBlockedSeats([]);
       return undefined;
     }
 
@@ -69,7 +100,7 @@ export default function PaymentModal({
 
   const handlePay = async (e) => {
     e.preventDefault();
-    if (paying || success) return;
+    if (paying || success || unavailable.length > 0) return;
 
     setPaying(true);
     setError('');
@@ -79,24 +110,25 @@ export default function PaymentModal({
       setPaying(false);
       setSuccess(true);
 
-      const seatList = (selected || []).sort((a, b) => Number(a) - Number(b)).join(', ');
+      const seatList = [...(selected || [])].sort(compareSeatNumbers).join(', ');
       toast.success({
         title: 'Booking confirmed',
         message: `Seats ${seatList} on ${trip?.origin} → ${trip?.destination} are booked.`,
       });
 
-      // Re-route back to the ticket page after displaying success
       window.setTimeout(() => {
         navigate(`/bookings/${created.id}`);
       }, 1600);
     } catch (err) {
       setPaying(false);
-      const isTaken = err.code === 'SEAT_ALREADY_BOOKED' || err.status === 409;
-      const msg = isTaken
-        ? 'That seat was just taken. Please close and pick another seat.'
-        : err.message || "Your card wasn't charged. Try again or use another method.";
+      if (isSeatTakenError(err)) {
+        const names = err.takenSeats?.length ? err.takenSeats : selected;
+        setBlockedSeats(names);
+        setError(seatTakenMessage(names));
+        return;
+      }
+      const msg = err.message || "Your card wasn't charged. Try again or use another method.";
       setError(msg);
-
       toast.error({
         title: 'Payment failed',
         message: msg,
@@ -173,6 +205,18 @@ export default function PaymentModal({
               <p className="payment-modal__success-subtitle">
                 Your seats are booked. Taking you to your ticket...
               </p>
+            </div>
+          ) : unavailable.length > 0 ? (
+            <div className="payment-modal__success">
+              <h3 className="payment-modal__success-title">Seat no longer available</h3>
+              <p className="payment-modal__success-subtitle">{unavailableMessage}</p>
+              <button
+                type="button"
+                className="payment-modal__submit"
+                onClick={() => chooseRef.current?.()}
+              >
+                Choose another seat
+              </button>
             </div>
           ) : (
             <form onSubmit={handlePay} className="payment-modal__form">
@@ -293,7 +337,7 @@ export default function PaymentModal({
               <button
                 type="submit"
                 className="payment-modal__submit"
-                disabled={paying}
+                disabled={paying || unavailable.length > 0}
               >
                 {paying ? 'Processing payment…' : `Pay ${rupee(total)}`}
               </button>

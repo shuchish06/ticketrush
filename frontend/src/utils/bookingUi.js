@@ -1,6 +1,26 @@
 import dayjs from 'dayjs';
+import { compareSeatNumbers } from './seats';
 
 export { statusChipProps } from './statusChip';
+
+export function seatTakenMessage(numbers) {
+  const list = [...(numbers || [])].sort(compareSeatNumbers);
+  if (list.length === 0) {
+    return 'One or more of your seats were just booked. You were not charged.';
+  }
+  if (list.length === 1) {
+    return `Seat ${list[0]} was just booked. You were not charged.`;
+  }
+  const earlier = list.slice(0, -1).join(', ');
+  return `Seats ${earlier} and ${list[list.length - 1]} were just booked. You were not charged.`;
+}
+
+export function isSeatTakenError(err) {
+  if (!err) return false;
+  if (err.code === 'SEAT_ALREADY_BOOKED' || err.status === 409) return true;
+  if (err.status !== 422 || !Array.isArray(err.fields)) return false;
+  return err.fields.some((field) => field.field === 'seats');
+}
 
 export function formatRupee(amount) {
   const value = Number(amount);

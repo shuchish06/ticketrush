@@ -1,4 +1,4 @@
-# YatraGo
+2# YatraGo
 
 A bus/train seat booking platform. React frontend + FastAPI backend, backed by Supabase Auth and Postgres.
 
