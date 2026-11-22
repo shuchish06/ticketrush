@@ -17,6 +17,7 @@ class Trip(BaseModel):
     destination: str
     distance_km: int
     departure_time: str  # ISO string
+    arrival_time: str | None = None
     price: float
     total_seats: int
     seats_booked: int

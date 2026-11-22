@@ -1,0 +1,911 @@
+TICKETRUSH FRONTEND DOCUMENTATION
+Written from the code in the frontend folder on 22 Nov 2026.
+Plain-text notes for a college presentation. Each technical word is defined the first time it is used.
+
+NAME USED IN THE CODE
+The assignment name is TicketRush. The running website calls itself YatraGo.
+The npm package name in frontend/package.json is yatrago-frontend.
+The browser tab title in frontend/index.html is YatraGo.
+This document uses TicketRush for the project and YatraGo when it is quoting the screen.
+
+HOW TO READ STATUS LINES
+STATUS: IMPLEMENTED means the behaviour exists in the frontend files named below.
+STATUS: PLANNED means the college brief asks for it, but this frontend does not build it yet. The paragraph under that line says how it should be added later.
+UNCLEAR means the code does not answer the question.
+
+
+1. OVERVIEW
+
+TicketRush is a bus and train seat-booking website. The frontend is the part that runs in the browser: the pages, buttons, and seat map a person sees.
+
+Three kinds of people use it.
+
+- Guest. Anyone who has not logged in. A guest can search trips and open a seat map. A guest cannot finish a booking.
+- Buyer. The code calls this role passenger. A buyer can pick seats, pay on a demo payment screen, see My Bookings, open a ticket, cancel a booking, and edit their name and phone.
+- Admin. An operator. An admin sees a dashboard, routes, trips, all bookings, and users. Signup never creates an admin. The first admin is created by a backend script, outside this frontend.
+
+The problem the project is meant to show: booking sites fail when thousands of people arrive at the same opening minute, and two people can click the same seat. The frontend that exists today helps with the second problem. It refreshes the seat map every few seconds, stops the buyer from selecting a seat that is already booked, and shows a clear message if the seat is taken at the last moment. A load-test rush screen and a high-availability failover screen are not in this frontend. See sections 8, 9, and the planned notes there.
+
+The frontend does not talk to the database by itself. It calls an HTTP API. HTTP is the normal request-and-response language of the web. The API in this project is a FastAPI server. The address comes from the environment variable VITE_API_BASE_URL. An environment variable is a setting stored outside the source code, usually in a file named .env. The example file is frontend/.env.example. The default address in frontend/src/services/apiClient.js is http://localhost:8000/api/v1.
+
+STATUS: IMPLEMENTED for search, live-enough seat map, buyer booking, and admin screens.
+STATUS: PLANNED for Firebase as the backend and Vercel as the host. Neither name appears in the frontend. There is no firebase.json, no firestore.rules, and no vercel.json.
+
+
+2. TECH STACK
+
+A stack is the set of tools used to build the app.
+
+Framework: React 18
+React is a library for building a page out of components. A component is a function that returns a piece of the screen. The entry file is frontend/src/main.jsx. It calls ReactDOM.createRoot and renders the App component from frontend/src/App.jsx. React StrictMode is on, so in development React may run some setup code twice. That is a React check, not a double booking.
+
+Build tool: Vite 5
+Vite is the program that starts the dev server and builds the files the browser downloads. The config is frontend/vite.config.js. The command npm run dev serves the site on port 5173. In development it also proxies /api and /health to http://localhost:8000 so the browser can call the API. A proxy is a local forwarder: the browser talks to Vite, and Vite talks to the API. The command npm run build makes a production folder. The plugin is @vitejs/plugin-react.
+
+Language: JavaScript with JSX
+JSX is JavaScript that allows HTML-like tags inside functions. Files end in .jsx or .js. There is no TypeScript in the frontend.
+
+Routing: react-router-dom version 6
+A route is a URL path, such as /trips, paired with a page. BrowserRouter wraps the app in frontend/src/App.jsx. The route table is frontend/src/routes/AppRoutes.jsx.
+
+Styling: two systems side by side
+- Plain CSS files in frontend/src/styles. They use CSS variables from yatrago-theme.css. A CSS variable is a named colour or size, written as --color-primary.
+- Material UI (MUI), packages @mui/material, @mui/icons-material, and @emotion. MUI is a set of ready-made buttons, tables, and dialogs. The theme is created in frontend/src/main.jsx with createTheme. Dates use @mui/x-date-pickers with dayjs. Dayjs is a small library for dates.
+- Google font Poppins is loaded from index.html.
+
+UNCLEAR: which colour is the official brand. yatrago-theme.css sets --color-primary to brick red #c62f2b. The MUI theme in main.jsx sets primary to teal #2F9E8F. Trip seats use the CSS brick colour. Admin cards use the MUI teal. docs/PRESENTATION_BRIEF.md describes a different red, #D32F2F, and says a cyan hero was removed. The home page still uses hero images and the teal theme.
+
+State management: React state and two contexts. No Redux, no Zustand, no React Query.
+State means values that can change, such as the list of selected seats. useState holds those values inside a component. A context is a shared box so many components can read the same value. AuthContext holds the logged-in person. ToastContext holds popup messages. Details are in section 12.
+
+Auth SDK: @supabase/supabase-js
+An SDK is a library that talks to a service for you. Supabase is the login service used here. The client is created in frontend/src/services/supabase.js from VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY. The anon key is a public key. It is allowed in the browser. The secret service-role key must never be put in the frontend.
+
+Why these were chosen, based on the repo README and the code that exists:
+- React and Vite give a fast student web app with pages and components.
+- Supabase Auth gives email and password login and keeps the session after refresh.
+- The FastAPI server, not the browser, applies booking rules. The frontend only displays the result.
+- MUI speeds up admin tables and dialogs. Custom CSS is used for the seat map, where the layout is special.
+
+Firebase Authentication and the Firebase SDK: STATUS: PLANNED.
+They are not dependencies in package.json. To switch later, add the Firebase web SDK, replace supabase.js with a Firebase app init file, and change authService.js so signup, login, and logout call Firebase Auth. Keep reading the role from the API or from a user profile document. Do not trust a role typed into the signup form.
+
+Hosting on Vercel: STATUS: PLANNED.
+Nothing in the frontend names Vercel. Today the documented run method is npm run dev on port 5173. To host later, run npm run build and deploy the Vite output (the dist folder) as a static site. Configure the same three VITE_ variables in the host. The API would still need its own server, unless the data layer is moved to Firebase as described in sections 8 and 11.
+
+
+3. FOLDER AND FILE STRUCTURE
+
+Only the frontend tree is listed. The backend folder is a separate FastAPI app and is not part of this frontend document.
+
+frontend/
+  package.json - name, scripts (dev, build, preview), and libraries
+  package-lock.json - locked install versions for npm
+  vite.config.js - Vite React plugin, port 5173, proxy for /api and /health
+  index.html - page shell, title YatraGo, Poppins font, mounts /src/main.jsx
+  README.md - page list and manual test steps for the team
+  .env.example - sample VITE_API_BASE_URL, VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY
+  public/
+    favicon.svg - browser tab icon
+    login/barasingha.svg - picture on the login and signup pages
+    hero/bus.png - home page bus picture
+    hero/train.png - home page train picture
+    hero/background.png - home page background picture
+    brand/avatar.png - image file; UNCLEAR: no source file imports avatar.png
+  src/
+    main.jsx - starts React, MUI theme, date picker, global CSS
+    App.jsx - BrowserRouter, AuthProvider, ToastProvider, AppRoutes
+    context/
+      AuthContext.jsx - login session and profile; functions login, signup, logout, refreshProfile
+      ToastContext.jsx - popup messages; functions useToast, ToastProvider
+    hooks/
+      useAuth.js - reads AuthContext
+      useLiveSeats.js - polls the seat map; function useLiveSeats
+      useSlowNotice.js - after 3 seconds of loading, returns true; function useSlowNotice
+    routes/
+      AppRoutes.jsx - URL table
+      ProtectedRoute.jsx - sends guests to login
+      AdminRoute.jsx - blocks non-admins
+    services/
+      apiClient.js - fetch wrapper; functions apiClient.get, post, patch, delete; class ApiError
+      supabase.js - creates the Supabase client
+      authService.js - signup, login, logout
+      userService.js - getMe, updateProfile, getDashboard
+      tripService.js - getTrips, getTrip, getSeats
+      bookingService.js - create, listMine, get, cancel
+      locationService.js - search
+      routeService.js - getPopular, getRoutes
+      healthService.js - check
+      adminService.js - admin API calls listed in section 10
+    pages/
+      HomePage.jsx - search, popular routes, results, passenger summary
+      TripListPage.jsx - older trip list at /trips
+      TripDetailPage.jsx - one trip and the seat map
+      LoginPage.jsx - email and password login
+      SignupPage.jsx - create a passenger account
+      ProfilePage.jsx - name, phone, role, logout
+      BookingsPage.jsx - the buyer's tickets
+      BookingDetailPage.jsx - one ticket, QR code, cancel
+      NotFoundPage.jsx - unknown URL
+      ComingSoonPage.jsx - placeholder text; not wired to any URL in AppRoutes.jsx
+      admin/DashboardPage.jsx - counts and short lists
+      admin/RoutesPage.jsx - places and routes
+      admin/TripsPage.jsx - trip table
+      admin/TripFormPage.jsx - create a trip
+      admin/TripSummaryPage.jsx - one trip for an admin
+      admin/BookingsAdminPage.jsx - all bookings
+      admin/UsersPage.jsx - roles and disabled accounts
+    components/
+      booking/SeatPicker.jsx - seat map and booking summary
+      booking/PaymentModal.jsx - demo pay dialog
+      booking/LoginPrompt.jsx - login or signup without leaving the trip
+      booking/BookingCard.jsx - one ticket in a list
+      booking/BookingStatusTabs.jsx - Upcoming, Past, Cancelled
+      booking/StatusChip.jsx - coloured status label
+      booking/CancelBookingDialog.jsx - confirm cancel
+      home/TypingHeadline.jsx - animated Bus, Train, or Tickets word
+      home/heroVehicles.js - scroll math for the home hero pictures
+      home/ResultsList.jsx - search results and paging
+      home/ResultCard.jsx - one trip in the home results
+      home/PassengerDashboard.jsx - next trip and counts for a buyer
+      trips/TripCard.jsx - one trip on /trips
+      trips/TripFilters.jsx - origin, destination, date, mode, price, sort
+      layout/Navbar.jsx - top bar used by home, trip, login, profile
+      layout/PassengerAppBar.jsx - top bar for My Bookings and the ticket
+      layout/PassengerPageShell.jsx - app bar plus page background
+      layout/PageContainer.jsx - centred column, max width 1000px
+      admin/AdminLayout.jsx - admin app bar and page background
+      admin/AdminNav.jsx - Admin, Routes, Trips, Bookings, Users
+      admin/StatCard.jsx - one dashboard number
+      admin/DataTableCard.jsx - bordered table
+      admin/TablePaginationBar.jsx - page controls under admin tables
+      admin/AdminStatusChip.jsx - status chip for admin tables
+      admin/AdminConfirmDialog.jsx - yes or no dialog
+      admin/adminTableStyles.js - shared table cell styles
+      brand/YatraGoLogo.jsx - logo that links to /
+      common/Button.jsx - primary or secondary button
+      common/Spinner.jsx - spinning loader
+      common/LoadingBlock.jsx - spinner, and a slow-server sentence
+      common/ErrorMessage.jsx - red error box and optional Retry
+      common/EmptyState.jsx - one sentence when a list is empty
+      common/ConfirmDialog.jsx - simple confirm box
+      common/Notice.jsx - turns a message into a success toast
+      common/LocationInput.jsx - city or station search box
+      common/StatusBadge.jsx - small mode badge
+      common/Pagination.jsx - page buttons; exports PAGE_SIZE = 5
+    utils/
+      seats.js - how to draw bus and train seats
+      bookingUi.js - money, conflict text, ticket code helpers
+      statusChip.js - status word to colour
+      format.js - dates and a safe next URL
+      homePageCache.js - remembers the home search while you click around
+    styles/
+      yatrago-theme.css - colour tokens
+      color.css - imports the theme and some base element styles
+      global.css - site-wide CSS
+      home.css - home page
+      trip-detail.css - trip page, seats, payment dialog, login prompt
+      auth.css - login and signup
+      nav.css - Navbar
+      profile.css - profile page
+      yatrago-logo.css - logo
+    theme/
+      surfaceRadius.js - shared corner radius of 1rem for cards
+
+
+4. PAGES AND ROUTES
+
+The route table is the function AppRoutes in frontend/src/routes/AppRoutes.jsx.
+Who can open a page is decided by ProtectedRoute or AdminRoute, described in section 7.
+Reads and writes below are HTTP calls. The frontend never reads Firestore. Firestore is Google's document database. It is not used. See section 11.
+
+4.1 Home
+URL: /
+File: pages/HomePage.jsx
+Who: everyone. A signed-in passenger also sees PassengerDashboard.
+Shows: search by origin, destination, date, and mode (all, bus, train), popular routes, trip results, a backend online or unreachable line.
+Reads: GET /routes/popular through routeService.getPopular, GET /trips through tripService.getTrips, GET /health through healthService.check, and GET /locations while typing in LocationInput.
+Writes: nothing.
+The health call goes to VITE_API_BASE_URL plus /health. The backend also mounts /health at the server root. Both exist in the backend, so the frontend check can succeed.
+
+4.2 Trip list
+URL: /trips
+File: pages/TripListPage.jsx
+Who: everyone.
+Shows: filters and trip cards. Each card links to /trips/:id.
+Reads: GET /trips through tripService.getTrips. Query fields can include origin, destination, date, mode, min_price, max_price, sort, page, limit.
+Writes: nothing.
+The home page has its own search. This page is a second list.
+
+4.3 Trip detail and seat map
+URL: /trips/:id
+File: pages/TripDetailPage.jsx plus components/booking/SeatPicker.jsx
+Who: everyone can look. Booking requires a logged-in user. A guest who presses Continue to pay gets LoginPrompt.
+Shows: origin, destination, mode, date, depart time, arrival if the API sent arrival_time, distance, seat counts, price, seat map, booking summary.
+Reads: GET /trips/{id} through tripService.getTrip. GET /trips/{id}/seats through tripService.getSeats, repeated by useLiveSeats.
+Writes: POST /bookings through bookingService.create, only after the payment dialog confirms. The body is trip_id and seats. Each seat has seat_number and passenger_name. The name sent today is the text Seat plus the seat number. The screen does not ask the buyer to type a passenger name.
+
+4.4 Login
+URL: /login
+File: pages/LoginPage.jsx
+Who: everyone. If a user and a profile are already loaded, the page redirects. Admins go to /admin unless a next query is set. Others go to /.
+Shows: email, password, show or hide password, link to signup.
+Reads: after login, GET /me through userService.getMe, inside AuthContext.login.
+Writes: no database write from the browser. Login calls Supabase signInWithPassword in authService.login.
+
+4.5 Signup
+URL: /signup
+File: pages/SignupPage.jsx
+Who: everyone.
+Shows: display name, email, password. There is no role picker.
+Reads: POST /auth/check-status with the email, through authService.signup, before creating the account.
+Writes: Supabase signUp when the email is new. The display name is sent as user metadata display_name. The account role is not chosen here.
+
+4.6 Profile
+URL: /profile
+File: pages/ProfilePage.jsx
+Who: any logged-in user, through ProtectedRoute. Guests are sent to /login?next=...
+Shows: email and role as read-only. Name and phone can be edited only when profile.role is passenger. Logout button.
+Reads: the profile already loaded by AuthContext (GET /me).
+Writes: PATCH /me through userService.updateProfile, then refreshProfile. Logout calls authService.logout.
+
+4.7 My Bookings
+URL: /bookings
+File: pages/BookingsPage.jsx
+Who: logged-in users, through ProtectedRoute.
+Shows: tabs Upcoming, Past, Cancelled, and a card per booking. Page size is PAGE_SIZE, which is 5, from components/common/Pagination.jsx. The status and page are stored in the URL query string.
+Reads: GET /bookings/me through bookingService.listMine. Also GET /me/dashboard through userService.getDashboard for the tab counts.
+Writes: nothing on this page.
+
+4.8 Ticket
+URL: /bookings/:bookingId
+File: pages/BookingDetailPage.jsx
+Who: logged-in users, through ProtectedRoute.
+Shows: route, times, seats, price, a boarding code from boardingCode in utils/bookingUi.js (BK- plus part of the id), and a QR code from the library qrcode.react, component QRCodeSVG.
+Reads: GET /bookings/{bookingId} through bookingService.get.
+Writes: DELETE /bookings/{bookingId} through bookingService.cancel, after CancelBookingDialog.
+
+4.9 Admin dashboard
+URL: /admin
+File: pages/admin/DashboardPage.jsx
+Who: admin only, through AdminRoute.
+Reads and writes: section 10.
+
+4.10 Admin routes
+URL: /admin/routes
+File: pages/admin/RoutesPage.jsx
+Who: admin only.
+Reads: GET /admin/routes and GET /admin/locations.
+Writes: POST /admin/locations, POST /admin/routes, PATCH /admin/routes/{id}, POST /admin/routes/{id}/activate, DELETE /admin/routes/{id} to deactivate, POST /admin/routes/delete to remove selected routes.
+
+4.11 Admin trips
+URL: /admin/trips
+File: pages/admin/TripsPage.jsx
+Who: admin only.
+Reads: GET /admin/trips and GET /admin/routes (to fill the route filter).
+Writes: DELETE /admin/trips/{id} when an admin removes a trip.
+
+4.12 New trip
+URL: /admin/trips/new
+File: pages/admin/TripFormPage.jsx
+Who: admin only.
+Reads: route choices through adminService.listRoutes.
+Writes: POST /admin/trips through adminService.createTrip. The form sends route, mode, class, times, price, seat count, and a seat_layout. Known bus patterns in utils/seats.js are 2+2, 2+3, 2+1, and 1+1.
+
+4.13 Trip summary
+URL: /admin/trips/:tripId
+File: pages/admin/TripSummaryPage.jsx
+Who: admin only.
+Reads: GET /admin/trips/{id}/summary, GET /admin/trips/{id}/bookings, and GET /admin/trips/{id}. If the admin trip call fails it tries the public GET /trips/{id}.
+Writes: PATCH /admin/trips/{id} for time or price, POST /admin/trips/{id}/cancel, DELETE /admin/trips/{id}.
+
+4.14 Admin bookings
+URL: /admin/bookings
+File: pages/admin/BookingsAdminPage.jsx
+Who: admin only.
+Reads: GET /admin/bookings with filters such as status, trip, date, and user.
+Writes: POST /admin/bookings/{id}/cancel.
+
+4.15 Admin users
+URL: /admin/users
+File: pages/admin/UsersPage.jsx
+Who: admin only.
+Reads: GET /admin/users.
+Writes: POST /admin/users/{id}/role with role admin or passenger, and PATCH /admin/users/{id}/status with is_active. The role control on the signed-in admin's own row is disabled in the page.
+
+4.16 Not found
+URL: any other path
+File: pages/NotFoundPage.jsx
+Who: everyone.
+Shows: 404 and a link home.
+Reads and writes: nothing.
+
+ComingSoonPage is not given a URL.
+
+
+5. COMPONENT BREAKDOWN
+
+Props are the inputs a parent passes in. State is memory inside the component. Events are clicks and submits.
+
+5.1 App, providers, routes
+
+App in App.jsx
+Props: none.
+State: none of its own.
+Used as the root. Wraps children in BrowserRouter, AuthProvider, ToastProvider.
+
+AuthProvider in context/AuthContext.jsx
+Props: children.
+State: user, profile, profileState (idle, loading, ready, or error), loading.
+Events: login, signup, logout, refreshProfile, provided through context.
+Used by App.
+
+ToastProvider and useToast in context/ToastContext.jsx
+Props: children.
+State: a list of toasts. Each toast has id, type, title, message, optional action, optional duration.
+Events: toast.success, toast.error, toast.warning, toast.info, and dismiss.
+Error toasts stay until dismissed. Other types use a timer. Hover pauses the timer.
+Used by App. Pages call useToast.
+
+ProtectedRoute
+Props: children. Also supports an Outlet if used as a layout route. AppRoutes passes children.
+State: none. Reads user and loading from useAuth.
+Events: none. If there is no user, it redirects to /login?next= the current path.
+Used around profile, bookings, and booking detail.
+
+AdminRoute
+Props: children.
+State: none. Reads user, profile, profileState, loading.
+Events: none. Behaviour is in section 7.
+Used around every /admin URL.
+
+5.2 Seat booking
+
+SeatPicker
+Props: trip (the trip object from the detail page).
+State: selected (seat numbers), limitMessage, bookError, loginOpen, paymentOpen, checkoutSeats.
+Also uses useLiveSeats for seats, loading, error, refresh.
+Events: click a seat runs toggle. Click Continue to pay runs handleContinue. Confirm in the payment dialog runs handleConfirmPayment.
+Rules in the code: only status free can be selected. At most 6 seats (MAX_SEATS). Booked seats are disabled. If a poll shows a selected seat is no longer free, it is removed from selected.
+Used only by TripDetailPage.
+
+SeatButton inside SeatPicker.jsx
+Props: seat, selected, onToggle.
+State: none.
+Events: click calls onToggle(seat).
+Used for train or coach layouts. The bus grid draws its own buttons in the same file.
+
+PaymentModal
+Props: open, onClose, onChooseAnotherSeat, trip, selected, takenSeats, total, onConfirmPayment.
+State: method (upi, card, or netbanking), upiId, cardNumber, cardExpiry, cardCvv, bank, paying, success, error, blockedSeats.
+Events: submit runs handlePay, which calls onConfirmPayment. Escape or the backdrop calls onClose unless payment is in progress or already succeeded. Success waits 1600 ms, then navigate goes to /bookings/{created.id}.
+The card, UPI, and bank fields stay in this component. They are not sent to bookingService.create. This is a demo payment screen, not a payment gateway.
+Used by SeatPicker. Rendered with createPortal onto document.body so it sits above the page.
+
+LoginPrompt
+Props: open, onClose.
+State: mode (login or signup), displayName, email, password, showPassword, error, notice, submitting.
+Events: submitLogin calls useAuth().login. submitSignup calls useAuth().signup. Escape or the backdrop closes it.
+Used by SeatPicker so the selected seats are not lost.
+
+BookingCard
+Props: booking, listStatus.
+State: none.
+Events: the card links to the ticket.
+Used by BookingsPage.
+
+BookingStatusTabs
+Props: value, onChange, counts.
+State: none.
+Events: choosing a tab calls onChange with upcoming, past, or cancelled.
+Used by BookingsPage.
+
+StatusChip
+Props: state, plus any extra MUI Chip props.
+State: none.
+Used on booking cards. Colour comes from statusChipProps.
+
+CancelBookingDialog
+Props: open, busy, refundNote, onConfirm, onCancel.
+State: none.
+Events: Keep booking calls onCancel. The confirm button calls onConfirm.
+Used by BookingDetailPage.
+
+5.3 Home and trips
+
+TypingHeadline
+Props: mode, default all. Values bus, train, or all change the word.
+State: display, incoming, phase, slotWidth. Respects prefers-reduced-motion.
+Used by HomePage.
+
+heroVehicles.js
+Not a visual component. Functions: amountsForProgress, scrollProgress, modeForProgress, applyHeroAmounts, scrollHeroTo, readHeroVehicles, setHeroVehicles, installHeroVehicles.
+Used by HomePage to move the bus and train pictures as the page scrolls.
+
+ResultsList
+Props: trips, loading, error, total, page, limit, mode, onPageChange, onRetry, onClearFilters.
+State: none.
+Events: page change and clear filters.
+Used by HomePage.
+
+ResultCard
+Props: trip.
+State: none.
+Events: a link to /trips/{id}.
+Used by ResultsList.
+
+PassengerDashboard
+Props: none.
+State: dashboard data, loading, error, loaded inside the component.
+Events: links into bookings and the next trip.
+Reads GET /me/dashboard through userService.getDashboard.
+Used by HomePage only when profile.role is passenger.
+
+TripCard
+Props: trip.
+State: none.
+Events: link to /trips/{trip.id}.
+Used by TripListPage.
+
+TripFilters
+Props: filters, onFilterChange.
+State: a local copy of the fields until the user submits.
+Events: submit calls onFilterChange with origin, destination, date, mode, min_price, max_price, sort.
+Used by TripListPage.
+
+LocationInput
+Props: id, label, value, onChange, placeholder, kind.
+State: options.
+Events: typing updates value through onChange. After 250 ms it calls locationService.search. kind may be city or station.
+Used by HomePage and admin route forms.
+
+5.4 Layout and brand
+
+Navbar
+Props: variant, default bar.
+State: none. Reads user and profile.
+Events: admin links, Login, Sign up, or the letter button which navigates to /profile.
+Admin links render only when profile.role is admin.
+Used by HomePage, TripDetailPage, TripListPage, LoginPage, SignupPage, ProfilePage, NotFoundPage, ComingSoonPage, and the access-denied branch of AdminRoute.
+
+PassengerAppBar
+Props: none.
+State: none.
+Events: letter button navigates to /profile. It is shown only when user is set. There are no Home or Bookings links in this bar.
+Used by PassengerPageShell.
+
+PassengerPageShell
+Props: children.
+Used by BookingsPage and BookingDetailPage.
+
+PageContainer
+Props: children.
+Used by login, signup, not found, coming soon, and AdminRoute messages.
+
+YatraGoLogo
+Props: size (nav or auth), variant (on-dark or mono), className.
+Events: the logo is a link to /.
+Used in nav bars and auth pages.
+
+AdminLayout
+Props: children.
+State: none.
+Events: letter button to /profile.
+Used by all admin pages.
+
+AdminNav
+Props: none.
+Links: /admin, /admin/routes, /admin/trips, /admin/bookings, /admin/users.
+Used by AdminLayout.
+
+5.5 Admin pieces
+
+StatCard
+Props: label, value, to.
+Events: the whole card is a link to to.
+Used by DashboardPage.
+
+DataTableCard
+Props: children, aria-label.
+Wraps an MUI table.
+Used by admin list pages.
+
+TablePaginationBar
+Props: page, total, limit (default PAGE_SIZE), onPageChange, itemLabel.
+Events: page change.
+Used by admin tables.
+
+AdminStatusChip
+Props: status, plus extra Chip props.
+Used in admin tables.
+
+AdminConfirmDialog
+Props: open, title, message, confirmLabel, cancelLabel, alert, busy, destructive, onConfirm, onCancel.
+Events: confirm and cancel. If alert is true, only one button is shown.
+Used when an admin deactivates, deletes, or cancels.
+
+5.6 Small shared pieces
+
+Button: props children, onClick, type, disabled, variant (primary or secondary).
+Spinner: no props. Accessible name Loading.
+LoadingBlock: prop active. Uses useSlowNotice. After 3 seconds it shows the sentence Server is waking up, please wait.
+ErrorMessage: props message, onRetry. Renders nothing if message is empty.
+EmptyState: prop message.
+ConfirmDialog: props open, title, message, confirmLabel, onConfirm, onCancel, busy, alert.
+Notice: prop message. On change, calls toast.success. Renders nothing.
+StatusBadge: prop children. Used by TripCard.
+Pagination: props page, total, limit, onPageChange. Also exports PAGE_SIZE = 5.
+
+
+6. AUTHENTICATION FLOW
+
+Authentication means proving who the person is. A session is the remembered login. A token is a string the API accepts as proof. This app uses a bearer token: the header Authorization: Bearer plus the access token from Supabase.
+
+STATUS: IMPLEMENTED with Supabase Auth and GET /me.
+STATUS: PLANNED if the course requires Firebase Authentication. The steps would be the same shape: create the user in Firebase, keep the Firebase session, send the Firebase ID token on API calls, and still load the role from a profile the server trusts.
+
+6.1 Signup
+1. SignupPage or LoginPrompt collects display name, email, and password.
+2. AuthContext.signup calls authService.signup.
+3. authService.signup posts the email to /auth/check-status.
+4. If the status is verified, the screen says the account exists and to log in.
+5. If the status is unverified, the screen says a confirmation email was already sent.
+6. If the person is new, supabase.auth.signUp runs with metadata display_name.
+7. The result status created tells the person to check email when Supabase did not return a session.
+8. There is no role field. A new account is a passenger because the backend decides that, not because the form sends a role.
+
+6.2 Login
+1. LoginPage or LoginPrompt collects email and password.
+2. AuthContext.login calls authService.login.
+3. authService.login calls supabase.auth.signInWithPassword.
+4. Then loadProfile calls userService.getMe, which is GET /me with the token.
+5. The context stores user (the Supabase user) and profile (the API user).
+6. profileState becomes ready.
+7. LoginPage then navigates. If the URL has a next query, format.js safeNext allows it only when it starts with one slash and not two slashes. That blocks an open redirect to another website. Otherwise an admin goes to /admin and everyone else goes to /.
+
+6.3 Logout
+1. ProfilePage signOut calls logout from useAuth.
+2. authService.logout calls supabase.auth.signOut.
+3. AuthContext clears user and profile and sets profileState to idle.
+4. The page navigates to /.
+
+6.4 Session handling
+On startup, AuthProvider calls supabase.auth.getSession. If a session exists, it loads the profile. It also subscribes with supabase.auth.onAuthStateChange. The cleanup function unsubscribes. The Supabase client is created with only the URL and anon key, so it uses the library default storage for the session, which is the browser local storage.
+If VITE_SUPABASE_URL is missing, AuthProvider logs a warning and stops. Auth will not work.
+apiClient adds the access token only when the call is marked authenticated (the third argument true, or the post body path that passes true).
+If an authenticated call returns HTTP 401, handleUnauthorized in apiClient.js signs out and sends the browser to /login?next= the current path. HTTP 401 means the server rejected the identity.
+
+6.5 How the frontend knows the role
+The role is profile.role from GET /me. The fields used on screen are uid, email, role, display_name, phone, and is_active. The frontend does not read a role out of the token. AdminRoute checks profile.role !== admin. Navbar checks profile.role === admin. ProfilePage allows edits only when profile.role === passenger. HomePage shows PassengerDashboard only for passenger.
+
+
+7. ROLE-BASED ACCESS ON THE FRONTEND
+
+Role-based access means the screen changes based on buyer or admin.
+
+STATUS: IMPLEMENTED in the React routes and in which links are rendered.
+STATUS: PLANNED for Firestore security rules. There is no rules file. The real check is this frontend plus the API. Hiding a button is not security by itself. A buyer who guesses an admin URL is stopped by AdminRoute, and the API is expected to reject the call if they get past the page. This document does not claim the frontend rules are enough on their own.
+
+7.1 Route guards
+A guard is a wrapper that decides whether to show the page.
+ProtectedRoute: if loading, show Spinner. If no user, redirect to login and keep the path in next. Profile, /bookings, and /bookings/:bookingId use it. It does not check the role. An admin can open those URLs too.
+AdminRoute: if auth or the profile is still loading, show Spinner. If no user, redirect to login. If the profile failed to load, show the heading Could not load your account and the sentence Sign in again. A disabled account cannot open admin pages. If the role is not admin, show the heading You don't have access and the sentence This page is for admins. The buyer stays on that message. They are not redirected away.
+
+7.2 What each role sees
+Guest: Login and Sign up in Navbar. No admin links. No account letter. Home search works. Continue to pay opens LoginPrompt.
+Passenger: account letter to /profile. No admin links in Navbar. Home shows Your trips through PassengerDashboard. Name and phone can be edited.
+Admin: Navbar shows Admin, Routes, Trips, Bookings, Users. Admin pages use AdminNav with the same links. The account letter still goes to /profile, but name and phone controls are hidden because canEdit is false. PassengerDashboard is not shown, because the check is role === passenger.
+
+7.3 Buyer opens an admin page
+Example: a passenger opens /admin.
+AdminRoute renders the Navbar and the access message. It does not show DashboardPage. The same happens for /admin/routes, /admin/trips, /admin/trips/new, /admin/trips/:tripId, /admin/bookings, and /admin/users.
+
+7.4 Tie to server rules
+The frontend sends the Supabase access token. The API identifies the person from that token and reads the role from its own user record. That is why changing the role in UsersPage matters, and why the signup form cannot send role: admin.
+Firestore security rules, if the project moves to Firestore later, should repeat the same idea in the database: anyone may read public trips and seat status; only a signed-in user may create a booking for their own uid; only an admin may write routes, trips, and other users' roles; a passenger must not update their own role field. The UI guards would stay, but the rules would be the real lock.
+
+
+8. REAL-TIME SEAT MAP
+
+Real-time here means other browsers learn about a booking without a full manual reload.
+
+STATUS: IMPLEMENTED as polling, not as a live database listener.
+Polling means the page asks the server again and again on a timer.
+A listener would be the server pushing each change. This frontend does not use one.
+
+The hook is useLiveSeats in frontend/src/hooks/useLiveSeats.js.
+SeatPicker calls useLiveSeats(trip.id, { paused: paymentOpen }).
+tripService.getSeats calls GET /trips/{id}/seats.
+The wait is POLL_MS, 4000 milliseconds, so about 4 seconds.
+The timer is setInterval. When the browser tab is hidden, document.hidden is true and that tick does nothing. When the person comes back, a visibilitychange listener loads the seats immediately.
+While the payment dialog is open, paused is true. The hook bumps epochRef so an older response cannot overwrite the screen, and it does not start a new timer. When the dialog closes, polling starts again. This avoids a refresh racing the booking request. A race is two updates fighting over the same data.
+
+8.1 Seat states and colours
+The API seat object is a seat snapshot. The status field in the backend schema is only free or booked. There is no held status in the data the frontend reads.
+
+On screen, SeatPicker treats three looks:
+- Available: seat.status is free and the number is not in selected. Class seat-face. White background, mint border (--mint-200, which is #bfe5dc), dark text.
+- Selected: the number is in the selected array, and the seat is still free. Class is-selected. Background is --color-primary, brick #c62f2b, with white text. Selected exists only in this browser until the booking is saved.
+- Booked: seat.status is not free. Class is-booked. The button is disabled. The CSS is a diagonal stripe of mint colours and grey text (--ink-400).
+
+The legend in SeatPicker says Available, Booked, and Selected. Those words match the CSS classes, not a third database status.
+
+STATUS: PLANNED for a held state and for held, booked, and available colours as three stored states. To add a hold, the API would need a status such as held, plus an expiry time. The frontend would add a class, for example is-held, in trip-detail.css, disable the button for everyone except the holder, and show it in the legend. Do not invent that class today. It is not in the CSS.
+
+8.2 How another browser sees the change
+Browser A books a seat. The API marks it booked. Browser B is on the same trip. Within about 4 seconds, useLiveSeats calls getSeats again. The seat status is no longer free, so SeatButton or the grid button gets is-booked and is disabled. If browser B had selected that seat, the effect in SeatPicker removes it from selected.
+
+This is not instant. It waits for the next poll. A hidden tab does not poll until it is visible again.
+
+8.3 Cleanup
+The effect in useLiveSeats returns a function that sets active to false, calls clearInterval on the timer, and removes the visibility listener. React runs that function when the trip page unmounts, when paused changes, or when refresh changes. Unmount means the component leaves the screen. That is how the listener and the timer are cleaned up. There is no Firestore unsubscribe because there is no Firestore listener.
+
+8.4 If this is later built with Firestore
+STATUS: PLANNED.
+A Firestore listener is onSnapshot. It runs a callback every time the document changes. The planned shape is: one document per seat, or one document for the whole map, under a trip. useLiveSeats would subscribe instead of using setInterval. The cleanup function would call the unsubscribe function that onSnapshot returns. Security rules would allow signed-in users to read seats and would block them from setting status to booked except through the transaction in section 9. Other browsers would update as soon as Firestore delivers the snapshot, without a 4 second wait.
+
+
+9. BOOKING FLOW AND NO DOUBLE BOOKING
+
+Double booking means two people get the same seat. The frontend cannot prevent that by itself, because two browsers can both still see the seat as free. The save must be checked on the server in one transaction. A transaction is a group of reads and writes that succeed or fail together.
+
+STATUS: IMPLEMENTED for the buyer flow and for the conflict message.
+The frontend calls bookingService.create, which is POST /bookings. It does not call a Firestore transaction. The no-double-booking transaction lives in the backend (a Postgres transaction). The frontend's job is to send one request and to handle the error if the seat was taken.
+
+STATUS: PLANNED for a Firestore transaction named runTransaction. The planned client steps would be: inside the transaction, read the seat document; if status is not available, throw; otherwise set status to booked and write a booking document with the user id and seat numbers. Rules must forbid a normal client write that sets booked outside that transaction. Until that move, do not describe the current POST /bookings call as a Firestore transaction.
+
+9.1 Steps
+1. TripDetailPage loads the trip with tripService.getTrip.
+2. SeatPicker subscribes by polling, through useLiveSeats.
+3. The buyer clicks a free seat. toggle adds the seat number. A seventh seat sets limitMessage to You can select up to 6 seats.
+4. The summary shows the seats, the price times the count, and the total.
+5. Continue to pay runs handleContinue. If selected is empty, it returns. If there is no user, it opens LoginPrompt and keeps the selection. LoginPrompt says the seats stay selected.
+6. If the user exists, the seat numbers are copied into checkoutSeats and PaymentModal opens. Polling pauses.
+7. The buyer picks UPI, card, or net banking and submits. Those payment fields are not uploaded.
+8. handlePay sets paying to true. The button text becomes Processing payment...
+9. handleConfirmPayment in SeatPicker runs first against the seats already on screen. If any checkout seat is missing or not free, it throws an error with code SEAT_ALREADY_BOOKED and does not call the API.
+10. Otherwise it calls bookingService.create with trip id and the seats. passenger_name is Seat plus the number.
+11. On success, paying becomes false, success becomes true, a success toast is shown, and after 1.6 seconds the browser goes to /bookings/{id}.
+12. Closing the dialog calls releaseCheckout, which clears checkoutSeats and refreshes the map.
+
+9.2 Conflict, the seat was just taken
+isSeatTakenError in utils/bookingUi.js returns true when the error code is SEAT_ALREADY_BOOKED, or the HTTP status is 409, or the status is 422 and a field named seats failed. HTTP 409 means the request conflicts with current data. HTTP 422 means the server rejected the input.
+
+If the POST fails that way, SeatPicker refreshes the map, works out which checkout seats are no longer free, and throws again with takenSeats. PaymentModal stores them in blockedSeats. seatTakenMessage builds the sentence. One seat: Seat 12A was just booked. You were not charged. Several seats are listed the same way. If no numbers are known: One or more of your seats were just booked. You were not charged.
+
+The dialog then shows the heading Seat no longer available and a button Choose another seat. A toast with the same idea is also raised, with an action that closes the checkout. The buyer was not charged because no payment provider is called.
+
+If the seats become taken while the dialog is open, SeatPicker computes takenSeats from the latest seats array and passes them in. The same message appears even if the poll was paused, once a refresh has updated seats.
+
+9.3 Loading, error, and success
+Loading the trip: TripDetailPage sets loading and shows LoadingBlock. A 404 shows Trip not found. Other failures show the error message and Retry.
+Loading seats: useLiveSeats starts with loading true. SeatPicker shows LoadingBlock. An empty list shows This trip has no seats yet. A fetch error shows ErrorMessage and Retry, which calls refresh.
+Paying: paying disables the close button and changes the submit label. The backdrop does not close the dialog during paying or success.
+Other payment errors: the message from the API is shown, or the fallback Your card wasn't charged. Try again or use another method. A toast titled Payment failed includes Try again, which submits the form again. The card was not actually charged either way.
+Success: a check mark, the words Payment successful, and Your seats are booked. Taking you to your ticket...
+
+
+10. ADMIN DASHBOARD
+
+STATUS: IMPLEMENTED.
+File: frontend/src/pages/admin/DashboardPage.jsx.
+It is not a live listener. It loads once when the page opens. It does not poll. To see new numbers, the admin reloads the page or leaves and comes back, which runs the effect again.
+
+The function load calls three requests together with Promise.all:
+- adminService.dashboardStats, which is GET /admin/dashboard/stats
+- adminService.listTrips with status scheduled, page 1, limit 3, which is GET /admin/trips
+- adminService.listBookings with status upcoming, page 1, limit 3, which is GET /admin/bookings
+
+While loading is true, four skeleton blocks are shown. A skeleton is a grey placeholder shape.
+
+When stats arrives, four StatCard components show:
+- Trips, value stats.trip_count, link /admin/trips
+- Bookings, value stats.booking_count, link /admin/bookings
+- Seats sold, value stats.seats_sold, link /admin/bookings
+- Revenue, value formatRupee(stats.revenue), link /admin/bookings
+
+A caption on the page says trip and booking counts include cancelled rows, and seats sold and revenue count confirmed bookings only. That sentence is the UI explanation of the numbers. The frontend does not recompute them.
+
+Below the cards, two panels show up to three upcoming trips and three upcoming bookings. Each panel has a View all link. Empty panels say Nothing upcoming.
+
+On failure, ErrorMessage shows Could not load dashboard stats, or the server message, with Retry calling load.
+
+The other admin screens are separate pages, not part of this dashboard component. They are listed in section 4. They also fetch when their own page opens, using adminService.
+
+
+11. DATA MODEL AS SEEN BY THE FRONTEND
+
+A data model is the shape of the records. The frontend does not own tables. It sees JSON from the API. JSON is text made of objects and lists. The examples below match the fields the React code and the API schemas actually use. They are examples, not a live dump from a database.
+
+Firestore collections: STATUS: PLANNED.
+No frontend file reads a collection. If the project moves to Firestore, a sensible mapping of today's objects would be:
+- users, one document per uid, fields email, role, display_name, phone, is_active
+- locations, fields name, kind, code
+- routes, fields origin, destination, distance_km, mode, is_active
+- trips, fields route_id, origin, destination, mode, departure_time, price, total_seats, status
+- trips/{tripId}/seats, one document per seat, fields seat_number, status, coach, vehicle_class
+- bookings, fields user_id, trip_id, status, total_price, seats
+Security rules would enforce section 7. The browser would use the Firebase SDK instead of apiClient for those reads. Until that exists, the shapes below are HTTP resources, not Firestore documents.
+
+11.1 User, from GET /me
+Example:
+{
+  "uid": "8f2c0a1e-1111-2222-3333-444455556666",
+  "email": "buyer@college.edu",
+  "role": "passenger",
+  "display_name": "Asha",
+  "phone": "9876543210",
+  "is_active": true
+}
+role is passenger or admin. Signup cannot set it. Profile updates may send only display_name and phone.
+
+11.2 Location, from GET /locations
+Example:
+{
+  "id": "loc-delhi",
+  "name": "Delhi",
+  "kind": "city",
+  "code": "DEL"
+}
+kind is city or station. LocationInput shows name, and can search by code.
+
+11.3 Popular route, from GET /routes/popular
+Example:
+{
+  "id": "route-1",
+  "origin": "Delhi",
+  "destination": "Jaipur",
+  "distance_km": 280,
+  "mode": "bus",
+  "booking_count": 12,
+  "trip_count": 4
+}
+
+11.4 Public trip, from GET /trips and GET /trips/{id}
+Example:
+{
+  "id": "trip-1",
+  "route_id": "route-1",
+  "origin": "Delhi",
+  "destination": "Jaipur",
+  "distance_km": 280,
+  "departure_time": "2026-12-01T09:30:00+05:30",
+  "price": 450,
+  "total_seats": 40,
+  "seats_booked": 6,
+  "mode": "bus"
+}
+The public trip schema does not include arrival_time or vehicle_class. TripDetailPage still reads trip.arrival_time if a response happens to include it, and otherwise shows To be announced. The frontend README says those labels stay as a dash until the API returns them. Admin trips do include arrival_time and vehicle_class.
+
+11.5 Seat map, from GET /trips/{id}/seats
+Example:
+{
+  "trip_id": "trip-1",
+  "seats": [
+    { "seat_number": "1A", "status": "free", "vehicle_class": null, "coach": null },
+    { "seat_number": "1B", "status": "booked", "vehicle_class": null, "coach": null }
+  ]
+}
+status is free or booked. Train seats may use a coach and a number like S1-1. utils/seats.js uses that to pick a layout.
+
+11.6 Create booking, POST /bookings
+Request example:
+{
+  "trip_id": "trip-1",
+  "seats": [
+    { "seat_number": "1A", "passenger_name": "Seat 1A" }
+  ]
+}
+At least 1 seat and at most 6.
+
+Response example, the fields BookingOut uses:
+{
+  "id": "book-1",
+  "trip_id": "trip-1",
+  "status": "confirmed",
+  "state": "upcoming",
+  "total_price": 450,
+  "created_at": "2026-11-22T18:00:00+05:30",
+  "origin": "Delhi",
+  "destination": "Jaipur",
+  "origin_code": "DEL",
+  "destination_code": "JP",
+  "departure_time": "2026-12-01T09:30:00+05:30",
+  "mode": "bus",
+  "seats": [
+    { "seat_number": "1A", "passenger_name": "Seat 1A" }
+  ]
+}
+List responses use items, total, page, and limit.
+
+11.7 Buyer home counts, from GET /me/dashboard
+Example:
+{
+  "next_trip": {
+    "booking_id": "book-1",
+    "trip_id": "trip-1",
+    "origin": "Delhi",
+    "destination": "Jaipur",
+    "departure_time": "2026-12-01T09:30:00+05:30",
+    "mode": "bus",
+    "seat_numbers": ["1A"]
+  },
+  "upcoming_count": 1,
+  "past_count": 0,
+  "cancelled_count": 0
+}
+next_trip may be null.
+
+11.8 Admin dashboard stats, from GET /admin/dashboard/stats
+Example:
+{
+  "trip_count": 15,
+  "booking_count": 40,
+  "seats_sold": 70,
+  "revenue": 32000
+}
+
+11.9 Admin trip, extra fields the admin form uses
+Example pieces: vehicle_class, arrival_time, status (scheduled, departed, or cancelled), seat_layout.
+seat_layout can carry pattern, rows, and coaches. A coach has coach, seats, and vehicle_class.
+Trip summary example:
+{
+  "trip_id": "trip-1",
+  "total_seats": 40,
+  "sold": 6,
+  "remaining": 34,
+  "revenue": 2700
+}
+
+11.10 Admin booking
+Same trip fields as a buyer booking, plus user_id, email, and display_name.
+
+
+12. STATE MANAGEMENT AND DATA FETCHING
+
+The request text stopped at the word where. This section answers where state lives and where data is fetched.
+
+STATUS: IMPLEMENTED as described here. There is no global store library.
+
+12.1 Where state lives
+- Server session: Supabase client, restored in AuthProvider. The React copies are user and profile.
+- Who is logged in, and their role: AuthContext. Read it with useAuth in hooks/useAuth.js.
+- Popup messages: ToastContext. Read it with useToast.
+- Home search box and last results: useState inside HomePage, plus the module object homePageCache in utils/homePageCache.js. A module object survives while the JavaScript stays loaded, so going to a trip and pressing Back can restore the list and the scroll position. It is not written to the database. A full browser reload clears it.
+- Trip filters on /trips: the page state, fed by TripFilters.
+- One trip: useState in TripDetailPage.
+- Seats and the poll error: useState inside useLiveSeats.
+- Selected seats and the open dialogs: useState inside SeatPicker.
+- Payment form fields: useState inside PaymentModal. They are never stored.
+- My Bookings list: useState in BookingsPage. The chosen tab and page are in the URL, so refresh keeps them.
+- Admin tables: useState in each admin page. Several admin pages also keep filters in the URL.
+- Profile form: useState in ProfilePage, copied from profile when the person is not editing that field.
+
+12.2 Where fetching lives
+The project README says pages should not call the network directly, and services should. That is mostly true.
+All JSON calls go through apiClient in services/apiClient.js, except the Supabase auth calls in authService.js.
+Pages and a few components call the service functions:
+- HomePage calls routeService, tripService, and healthService.
+- LocationInput calls locationService.
+- TripListPage calls tripService.
+- TripDetailPage calls tripService.getTrip.
+- useLiveSeats calls tripService.getSeats.
+- SeatPicker calls bookingService.create.
+- BookingsPage calls bookingService.listMine and userService.getDashboard.
+- BookingDetailPage calls bookingService.get and bookingService.cancel.
+- PassengerDashboard calls userService.getDashboard.
+- ProfilePage calls userService.updateProfile.
+- AuthContext calls userService.getMe and authService.
+- Admin pages call adminService.
+
+apiClient uses the browser fetch function. It sends JSON. On success it returns the parsed body. Status 204 returns null. On failure it throws ApiError with message, status, code, and optional fields. A network failure throws code NETWORK and the message Network request failed.
+
+There is no cache layer such as React Query. Each visit fetches again, except the home page memory in homePageCache and the Supabase session.
+
+12.3 Loading and errors
+The shared pattern is a loading boolean, an error string, and a try or catch around the service call. LoadingBlock or an MUI Skeleton covers the wait. ErrorMessage shows the message and, when onRetry is passed, a Retry button. useSlowNotice adds the waking-up sentence after 3 seconds. That sentence is the only high-availability hint in the frontend: it assumes a cold server might be slow. It does not switch regions or show a second host.
+
+STATUS: PLANNED for a rush or load-test control in the UI, and for a high-availability moment such as failing over to a second backend. No page, button, or route does that. A backend file tests/load/concurrent_booking.py exists outside the frontend. It is not wired to a screen. A later frontend could add an admin-only button that calls a dedicated API to simulate many bookings, then leave the seat map open so the class can watch seats turn booked. That button should not run against a production database full of real passengers.
+
+
+END OF FRONTEND DOCUMENTATION

@@ -1,5 +1,6 @@
 """Trip business logic — no HTTP knowledge, no direct DB calls."""
 
+from app.core.time import isoformat_utc
 from app.exceptions.errors import BadRequestError, NotFoundError
 from app.schemas.trip import Trip, TripFilters, TripPage
 
@@ -97,6 +98,7 @@ class TripService:
             destination=route.get("destination", ""),
             distance_km=route.get("distance_km", 0),
             departure_time=data["departure_time"],
+            arrival_time=isoformat_utc(data.get("arrival_time")),
             price=float(data["price"]),
             total_seats=data["total_seats"],
             seats_booked=data.get("seats_booked", 0),

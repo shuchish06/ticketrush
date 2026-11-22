@@ -1,0 +1,1228 @@
+TICKETRUSH BACKEND DOCUMENTATION
+Written from the backend code and supabase/schema.sql on 22 Nov 2026.
+The API process titles itself YatraGo API in backend/app/main.py. The assignment name is TicketRush. This file uses TicketRush for the project and the real names when it points at code.
+
+STATUS meanings
+STATUS: IMPLEMENTED means the behaviour is in the files named here.
+STATUS: PARTIAL means part of the behaviour exists and a named part does not.
+STATUS: PLANNED means the course brief expects it, or it is a reasonable next step, and the code does not build it. The paragraph says how to add it.
+UNCLEAR means the repository does not answer the question.
+
+A term is defined the first time it is used. Later sections point back by number instead of repeating the definition.
+
+
+1. OVERVIEW
+
+1.1 What the backend is
+STATUS: IMPLEMENTED.
+
+The backend is an HTTP API. HTTP is the request and response language of the web. A route is a URL path plus a method such as GET or POST, handled by a Python function.
+
+The process is a FastAPI application. FastAPI is a Python library that turns functions into HTTP routes and checks input shapes. The object is named app in backend/app/main.py. Its title is YatraGo API and its version string is 1.0.0.
+
+It does four jobs.
+
+- Identity. It checks a Supabase access token and then reads the person's role from the database. Supabase is the hosted login and database product used here. A token is a signed string that proves who called. See section 4.
+- Catalog. It serves locations, routes, trips, and a public seat map.
+- Booking. It sells 1 to 6 seats in one database transaction so two buyers cannot keep the same seat. A transaction is a group of reads and writes that commit together or not at all. See section 7.
+- Administration. An admin can manage places, routes, trips, bookings, and user roles. See section 9.
+
+The data lives in Postgres. Postgres is a relational database: data sits in tables, and a row is one record. Supabase hosts that Postgres database and also hosts Auth, which is the login system. The API talks to Postgres in two ways.
+
+- Ordinary reads and simple writes use the Supabase Python client in backend/app/core/supabase_client.py. That client calls PostgREST. PostgREST is the HTTP layer Supabase puts in front of Postgres.
+- Booking, trip create, trip cancel, and trip delete use a direct Postgres connection in backend/app/core/db.py so several statements can share one transaction.
+
+There is no Firebase project, no Firestore database, and no Cloud Functions folder. Firestore is Google's document database. A collection there would be a set of documents. This project uses tables instead. See section 5.
+
+1.2 Services and what each one does
+STATUS: IMPLEMENTED for the services below. STATUS: PLANNED for Firebase, Firestore listeners, and a separate hosting platform for the API. Nothing in the backend names those.
+
+- FastAPI application, backend/app/main.py. Receives HTTP, applies CORS, logs the request, and routes it. CORS is a browser rule that lists which websites may call this API.
+- Uvicorn. The program that runs the FastAPI app. It is not configured by a file in the repo. The root README tells you to run uvicorn app.main:app --reload --port 8000.
+- Supabase Auth. Issues the login token. The API only verifies it. Signup and login HTTP calls from the browser go to Supabase, except POST /api/v1/auth/check-status, which this API handles.
+- Supabase Postgres. Stores public tables. The SQL file is supabase/schema.sql.
+- Supabase service-role client. A server-only key that bypasses row level security. Row level security, shortened to RLS, is Postgres rules that allow or deny a row for a given database role. See section 6.
+- Direct Postgres session, psycopg. Used when a transaction must lock rows. psycopg is the Python driver for Postgres.
+- Pytest. The test runner. See section 17.
+
+1.3 Request flow
+STATUS: IMPLEMENTED. Numbered steps for a buyer booking a seat. Other actions use the same front half and a different service.
+
+1. The browser sends POST /api/v1/bookings with a JSON body and the header Authorization: Bearer plus the access token. JSON is text structured as objects and lists.
+2. Uvicorn hands the request to FastAPI.
+3. CORSMiddleware in main.py allows the call only if the browser origin is in FRONTEND_ORIGIN. An origin is the scheme, host, and port of the website, such as http://localhost:5173.
+4. RequestLoggingMiddleware in backend/app/core/logging.py records method, path, status, and duration after the response is ready.
+5. The route create_booking in backend/app/api/v1/bookings.py runs. Depends(require_passenger) calls get_current_user in backend/app/api/deps.py.
+6. get_current_user reads the bearer token and calls security.verify_token in backend/app/core/security.py. That checks the signature against Supabase public keys, or against SUPABASE_JWT_SECRET when that fallback is configured. A JWT is a JSON Web Token, a standard signed token format.
+7. The token supplies the user id (claim sub), email, and display_name from user metadata. It does not supply the application role. A claim is one field inside the token.
+8. UserService.get_account loads public.users through UserRepository. If is_active is false, the API returns 403 with code USER_INACTIVE. HTTP 403 means the server knows who you are and refuses.
+9. require_passenger then requires role passenger. An admin token is rejected with code PASSENGER_REQUIRED.
+10. user_service.get_or_create_user inserts a public.users row if this is the first call, with role passenger.
+11. FastAPI has already parsed the body into CreateBookingRequest in backend/app/schemas/booking.py. That model requires trip_id and 1 to 6 seats. Each seat needs seat_number and passenger_name.
+12. BookingService.create_booking rejects duplicate seat numbers in the same request, then BookingRepository.create_booking opens one Postgres transaction. See section 7.2.
+13. On success the API returns HTTP 201 and a BookingOut JSON object. HTTP 201 means created. On a taken seat it returns HTTP 409 and code SEAT_ALREADY_BOOKED. HTTP 409 means the write conflicts with data already stored.
+14. The browser does not receive a live push from this API. Another browser learns about the seat by calling GET /api/v1/trips/{id}/seats again. See section 8.
+
+1.4 Component diagram
+STATUS: IMPLEMENTED. This is the shape in the repository. Boxes are components. Arrows are calls.
+
+  Browser
+    |  HTTPS JSON, bearer token on protected routes
+    v
+  Uvicorn on port 8000
+    |
+    v
+  FastAPI app (backend/app/main.py)
+    |-- CORSMiddleware
+    |-- RequestLoggingMiddleware
+    |-- exception handlers (backend/app/exceptions/handlers.py)
+    |
+    +-- /api/v1 router (backend/app/api/v1/router.py)
+          |-- health, locations, routes, trips     public
+          |-- auth/check-status                    public
+          |-- me, bookings                         passenger token
+          |-- admin                                admin token
+                |
+                +-- services (business rules, no HTTP)
+                      |
+                      +-- repositories
+                            |-- Supabase client (service role) --> PostgREST --> Postgres
+                            |-- psycopg connect() for transactions -----------> Postgres
+                                                                              |
+                                                                              +-- RLS policies
+                                                                              +-- triggers on auth.users
+                                                                              +-- unique index on active seats
+
+Supabase Auth is beside this path. The browser logs in with Auth. This API only verifies the token and, for check-status, asks Auth or the SQL function whether an email exists.
+
+
+2. TECHNOLOGY STACK
+
+2.1 Dependencies
+STATUS: PARTIAL. backend/requirements.txt gives minimum versions with >=. There is no pinned lock file, so a later install can pick a newer release. The reason below is taken from how the code uses the library, not from a vendor brochure.
+
+- fastapi>=0.115.0. Web framework. Chosen because routes, dependency injection, and Pydantic validation are in one library. Dependency injection means FastAPI builds an object, such as the current user, and passes it into the route. Alternative: Flask, which would need extra libraries for the same checks.
+- uvicorn[standard]>=0.30.0. ASGI server. ASGI is the async Python web server interface. The [standard] extra adds the usual production extras uvicorn documents, including httptools and uvloop where the platform allows them. Alternative: Gunicorn with Uvicorn workers. Not configured here.
+- supabase>=2.7.4. Official Python client. Used as the service-role PostgREST client and for auth.admin.list_users in UserRepository.check_auth_user_status. Alternative: call PostgREST with HTTP only. The client is shorter for table calls.
+- PyJWT[crypto]>=2.9.0. Verifies JWTs, including ES256 and RS256, which are asymmetric signature algorithms. The public key can verify a token that only Supabase's private key could sign. Alternative: trust the token without checking. That would be unsafe, and this code does not do it.
+- pydantic-settings>=2.5.0. Loads backend/.env into the Settings class in backend/app/core/config.py.
+- python-dotenv>=1.0.0. Used by scripts/seed_data.py and scripts/seed_admin.py to load .env before those scripts import the app.
+- pytest>=8.0.0. Test runner. Configured in backend/pytest.ini.
+- httpx>=0.27.0. HTTP client used by the load test in backend/tests/load/concurrent_booking.py. API tests may use it through FastAPI's test client patterns. It is not the database driver.
+- cryptography>=43.0.0. Needed by PyJWT for asymmetric keys.
+- certifi>=2024.7.4. CA bundle used in security.py so the JWKS fetch trusts public certificate authorities on macOS. A CA is an organisation that signs TLS certificates. TLS is the encryption used by HTTPS.
+- psycopg[binary]>=3.2.0. Direct Postgres driver for transactions. The binary extra ships the C library so students do not compile libpq. Alternative: do the booking through the Supabase client. That client does not expose a multi-statement transaction, which is why db.py exists.
+
+2.2 Runtime and SDK
+STATUS: PARTIAL.
+
+- Language: Python. The code uses the syntax str | None and list[str], which needs Python 3.10 or newer. UNCLEAR: no requires-python field, no runtime.txt, and no pyproject.toml states the exact version the team runs.
+- SDK: there is no Firebase Admin SDK and no Google Cloud client library.
+- Supabase JS SDK is a frontend library. The backend uses the Python package supabase.
+- Process model: one Uvicorn process in the documented command, with --reload for development. Reload means the process restarts when a file changes. There is no worker count in the repo.
+- Tests: from the backend directory, pytest. pytest.ini sets pythonpath = . so imports of app work, and it collects test_*.py plus concurrent_booking.py.
+
+
+3. CLOUD CONFIGURATION
+
+3.1 Project setup
+STATUS: PARTIAL.
+
+The hosted pieces are a Supabase project created by hand. The root README says: create a project, enable the email provider, optionally turn off confirm-email for testing, run supabase/schema.sql in the SQL editor, and copy the project URL, the anon key, and the service-role key.
+
+What is not in the repository, so it is not a configured fact:
+
+UNCLEAR: which Supabase organisation, project ref, and cloud region the team actually uses. The example host in backend/.env.example is aws-0-your-region.pooler.supabase.com. The region is whatever was chosen in the dashboard.
+UNCLEAR: which Supabase plan is in use, and therefore which quotas apply. See section 16.
+STATUS: PLANNED for a Firebase project, Firestore, and Firebase security rules. To build that later you would replace PostgREST tables with collections, replace verify_token with the Firebase Admin SDK, and replace RLS policies with a firestore.rules file. Do not describe the current API as Firestore.
+
+3.2 Database location, latency, and availability
+STATUS: PARTIAL.
+
+The API and the database are separate machines. Latency is the wait for a round trip. Every booking transaction opens a new Postgres connection in db.connect and runs several statements. If the API runs on a laptop and the database is in a distant region, that wait is the largest part of a booking. Putting the API in the same region as the pooler host lowers that wait. The code does not deploy the API to a region. It only refuses the direct host db.<project>.supabase.co because that host is IPv6-only. IPv6 is the newer internet address format. The comment in db.py tells you to use the session pooler on port 5432. A pooler is a proxy that shares database connections.
+
+Availability: one Supabase project in one region is a single place where the data lives. If that project or that region is down, this API cannot read or write. There is no second database, no read replica, and no failover script in the repo. See section 13.
+
+The session pooler is required by the comment in .env.example for booking writes and seed_admin.py. Transaction-mode poolers on port 6543 can break session features. This code uses an ordinary connection and commit, so the session pooler on 5432 matches the design. UNCLEAR: whether the live DATABASE_URL uses port 5432. The example does.
+
+3.3 Plan, limits, quotas
+STATUS: PLANNED as a recorded choice. The repo does not name a plan. Do not invent a free-tier number and treat it as this project's contract. The limits that are written in code are in section 12: repository reads capped at 10000 rows, location search capped at 10, public route lists capped by the query, and booking size capped at 6 seats.
+
+3.4 Configuration files, line by line
+
+backend/.env.example
+STATUS: IMPLEMENTED as a template. Real secrets stay in backend/.env, which should not be committed.
+
+- Line 1, ENVIRONMENT=development. Read by Settings. Returned by the health check. Also decides whether main.py adds http://localhost:5173 to CORS if it was missing.
+- Line 2, FRONTEND_ORIGIN=http://localhost:5173. Comma-separated origins are split in main.py.
+- Line 3, SUPABASE_URL. Project URL. config.py strips a trailing slash and cuts off a mistaken /rest/v1 suffix.
+- Line 4, SUPABASE_SERVICE_ROLE_KEY. Server secret. Bypasses RLS. Never put this in the frontend.
+- Line 5 is a comment: session pooler, port 5432, required for booking writes and seed_admin.py.
+- Line 6, DATABASE_URL. Postgres URL with sslmode=require. db.connect also forces sslmode require.
+- Lines 7 to 9. ADMIN_EMAIL and ADMIN_PASSWORD are read only by scripts/seed_admin.py. The password is not stored in public.users.
+
+SUPABASE_JWT_SECRET is not in the example file. Settings still accepts it. security.py uses it only as an HS256 fallback. HS256 is a symmetric algorithm: the same secret signs and verifies. New Supabase projects use ES256 or RS256, so the secret is optional. The root README says the same thing.
+
+backend/pytest.ini
+- [pytest] starts the config section.
+- python_files = test_*.py concurrent_booking.py. Pytest collects those files. The load test is collected but skips unless RUN_BOOKING_LOAD=1.
+- pythonpath = . so the app package imports.
+
+backend/app/core/config.py
+- Imports lru_cache so get_settings() builds Settings once.
+- ENVIRONMENT defaults to development.
+- FRONTEND_ORIGIN defaults to http://localhost:5173.
+- SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, and DATABASE_URL default to empty strings. Empty URL or service key makes get_supabase_client raise ValueError. Empty DATABASE_URL makes db.connect raise ValueError.
+- SUPABASE_JWT_SECRET is optional.
+- clean_supabase_url strips whitespace, removes /rest/v1, and strips trailing slashes.
+- model_config reads env file .env, keeps names case-sensitive, and ignores extra keys. ADMIN_EMAIL is extra to Settings and is ignored by the API. seed_admin.py reads it with python-dotenv instead.
+
+supabase/schema.sql
+This is the database definition, applied by hand in the Supabase SQL editor. It is not loaded automatically when the API starts. The file repeats the discovery-and-booking block twice, from the comment DISCOVERY AND BOOKING TABLES through the seat policies. Both copies use CREATE TABLE IF NOT EXISTS and DROP POLICY IF EXISTS, so a second run is meant to be safe. The repetition is still a maintenance hazard: an edit can land in only one copy. Section 6 quotes the policies. Section 5 lists the tables. Section 11 lists the indexes.
+
+There is no firebase.json, no firestore.rules, no firestore.indexes.json, no Dockerfile, and no GitHub Actions workflow in the repository.
+
+
+4. AUTHENTICATION
+
+4.1 Login methods
+STATUS: IMPLEMENTED for email and password through Supabase Auth.
+STATUS: PLANNED for any other method. The backend has no route for Google, magic links, or phone login. The seed admin inserts an email user only.
+
+The browser calls Supabase Auth directly to sign up and sign in. This API does not implement POST /login or POST /logout. Logout is the browser asking Supabase to drop the session. A session is the stored login. This API is stateless: it does not store a server session. Each request carries the access token.
+
+4.2 Signup, as the backend sees it
+STATUS: IMPLEMENTED.
+
+1. The frontend calls POST /api/v1/auth/check-status with an email. The route check_user_status in backend/app/api/v1/auth.py is public. No token is required.
+2. UserRepository.check_auth_user_status tries the SQL function public.check_user_status(lookup_email). That function is SECURITY DEFINER in schema.sql, which means it runs with the owner's rights and can read auth.users. It returns not_found, verified, or unverified.
+3. If the RPC fails, the repository falls back to auth.admin.list_users, paging 50 users at a time, and compares emails. That fallback uses the service role.
+4. The route returns a message for verified and unverified. not_found has a null message.
+5. The browser then calls Supabase signUp. This API does not create that Auth user, except scripts/seed_admin.py.
+6. schema.sql creates trigger on_auth_user_confirmed. It runs AFTER UPDATE on auth.users when email_confirmed_at changes from null to a time. Function handle_user_confirmed inserts public.users with role passenger. ON CONFLICT updates email and, if the new display name is non-empty, display_name. It does not change role on conflict.
+7. If email confirmation is disabled in the Supabase dashboard, the confirmation timestamp may be set immediately. UNCLEAR: whether that path fires this UPDATE trigger or only an INSERT. The trigger is not defined for INSERT. The API also creates the profile on the first GET /api/v1/me through get_or_create_user, so a missing trigger row is repaired on first login. That is the safer path in code.
+
+4.3 Login, as the backend sees it
+STATUS: IMPLEMENTED.
+
+1. Supabase Auth checks the password and returns an access token to the browser. This API is not on that hop.
+2. The browser calls GET /api/v1/me with the bearer token.
+3. verify_token checks audience authenticated and expiry. Expired tokens become 401. HTTP 401 means the identity was not accepted.
+4. get_or_create_user creates the passenger row if needed, and updates email if the token email differs. It does not overwrite role, display_name, or is_active on an existing row.
+
+4.4 Logout and session handling
+STATUS: PARTIAL.
+
+- Logout is not an API route. After the browser signs out, the token should stop being sent. If a stolen token is still sent, this API keeps accepting it until it expires. There is no token denylist.
+- verify_token sets verify_exp True. It does not check a revocation list.
+- JWKS client is cached in a module global with cache_keys True. JWKS is the JSON set of public keys at {SUPABASE_URL}/auth/v1/.well-known/jwks.json.
+- If JWKS cannot be fetched and SUPABASE_JWT_SECRET is unset, the result is 401 Failed to fetch JWKS keys.
+- If the token is HS256 and the secret is unset, the result is 401 Token signature verification failed.
+- A disabled user is 403 USER_INACTIVE even with a valid token, because get_current_user reads public.users.is_active.
+
+4.5 How identity reaches the database rules
+STATUS: IMPLEMENTED, and it is not the path most reads use.
+
+RLS policies use auth.uid() for the users table. auth.uid() is the id inside a Supabase user JWT when that JWT is the database role. The FastAPI service-role client does not send the user's JWT to PostgREST. The service role bypasses RLS. So the policies protect direct use of the anon key and the user JWT against PostgREST. They do not re-check each FastAPI query. FastAPI must enforce ownership itself. It does that for bookings in BookingService.get_booking and BookingRepository.cancel_booking.
+
+The design reason: booking needs a multi-row transaction and must hide passenger names from the public anon key. The alternative was to let the browser write seats with the user JWT and RLS. That cannot express the lock-and-insert transaction this repository uses. The cost is that a bug in FastAPI can read any row, because the service role can.
+
+4.6 Roles
+STATUS: IMPLEMENTED.
+
+- Stored in public.users.role. Default in SQL is passenger. The confirmation trigger writes passenger. get_or_create_user writes passenger only when inserting.
+- Allowed by the admin API schema RoleUpdate: admin or passenger. The SQL table does not have a CHECK constraint on role. A service-role bug could write another string. require_admin treats anything other than admin as not admin. require_passenger treats anything other than passenger as forbidden. A typo role would lock the account out of both.
+- Who can change it: an admin, through POST /api/v1/admin/users/{user_id}/role, function set_user_role. AdminUserService.set_role refuses to set the caller's own role to anything but admin, code CANNOT_DEMOTE_SELF.
+- Signup cannot choose admin. Profile PATCH cannot send role. ProfileUpdate in schemas/user.py forbids extra fields.
+- First admin: scripts/seed_admin.py. It inserts auth.users with extensions.crypt and bcrypt salt if the email is new, inserts auth.identities if missing, and upserts public.users with role admin. If the auth user already exists, the password is left unchanged and the role is set to admin. It must not run at application startup. The module docstring says that.
+- is_active is separate from role. PATCH /api/v1/admin/users/{user_id}/status sets it. A disabled account fails get_current_user before the role check. The code does not stop an admin from disabling their own row.
+
+Security implications
+- The role in the token is ignored on purpose. Forging a role claim does not make you an admin.
+- The service-role key is full database power. Leaking it bypasses RLS and can change roles.
+- check-status is public, so anyone can ask whether an email is registered. That is an account-enumeration weakness. See section 14.
+- list_users fallback walks every Auth user when the SQL function fails. That is slow and uses the admin API. It does not run on every request, only on check-status when RPC fails.
+
+
+5. DATA MODEL
+
+5.1 Shape
+STATUS: IMPLEMENTED as Postgres tables in schema public. There are no Firestore collections and no subcollections.
+STATUS: PLANNED if the syllabus requires collection paths. A later mapping would be users/{uid}, trips/{tripId}, trips/{tripId}/seats/{seatId}, bookings/{bookingId}. Do not document those paths as current.
+
+Document ID strategy, stated for tables because there are no documents
+- routes, trips, locations, seats, bookings, booking_seats: id uuid PRIMARY KEY DEFAULT gen_random_uuid(). UUID means a random 128-bit id. gen_random_uuid() lets Postgres assign it so two clients do not have to coordinate. Chosen so seed data and the API can insert without a central id service. Alternative: serial integers. Those are shorter and easier to guess, so the code uses UUIDs. BookingRepository and TripRepository reject a non-UUID id as not found instead of sending it to Postgres.
+- users.id is the same uuid as auth.users.id, with ON DELETE CASCADE. The id is the auth user id so the profile and the login are one person. Alternative: a separate profile id plus a unique auth id. That needs a join on every request. The code did not do that.
+- Seed script scripts/seed_data.py uses uuid5, which is a deterministic UUID from a name such as ticketrush:route:delhi-jaipur. Rerunning the seed upserts the same rows instead of duplicating them. Admin-created rows still use gen_random_uuid because the API insert does not send an id.
+
+5.2 Table public.routes
+Fields
+- id, uuid, required, default gen_random_uuid().
+- origin, text, required.
+- destination, text, required.
+- distance_km, integer, required.
+- mode, text, required, default bus. Check routes_mode_check allows bus or train.
+- is_active, boolean, required, default true.
+
+Example
+id: a generated uuid
+origin: Delhi
+destination: Jaipur
+distance_km: 285
+mode: bus
+is_active: true
+
+Who
+- Create: admin, POST /api/v1/admin/routes. Also the seed script.
+- Read: public GET /api/v1/routes and /routes/popular return active routes only, in application code. Admin GET /api/v1/admin/routes returns all. RLS also allows anon and authenticated SELECT of every row, including inactive. See section 6.
+- Update: admin PATCH, activate, and deactivate.
+- Delete: admin POST /api/v1/admin/routes/delete, and only when no trip still points at the route.
+
+The code in RouteService sorts by created_at for sort recent. schema.sql does not add routes.created_at. UNCLEAR: whether a column was added in the live database outside this file. With only this file, that sort key is empty.
+
+5.3 Table public.trips
+Fields
+- id, uuid, required, default random.
+- route_id, uuid, required, foreign key to routes.id, ON DELETE CASCADE. Deleting a route would delete trips. The admin delete path refuses that while trips exist, so the cascade is a backstop.
+- departure_time, timestamptz, required. timestamptz is a date and time with time zone.
+- price, numeric(10,2), required.
+- total_seats, integer, required.
+- seats_booked, integer, required, default 0. Checks: not negative, and not above total_seats.
+- mode, text, required, default bus, check bus or train.
+- vehicle_class, text, required, default seater. No list of allowed classes in SQL. The API schema requires a non-empty string up to 20 characters on create.
+- arrival_time, timestamptz, optional. Admin create requires it. The public Trip schema in backend/app/schemas/trip.py does not include it.
+- seat_layout, jsonb, required, default {"pattern":"2+2"}. jsonb is JSON stored in binary form.
+- status, text, required, default scheduled. Check allows only scheduled or cancelled.
+
+Departed is not a stored status. AdminTripService computes it when departure_time is in the past and status is not cancelled. The public list does not hide departed trips by that word. Booking rejects a departure that is already past.
+
+Example
+id: uuid
+route_id: uuid of Delhi to Jaipur
+departure_time: a future timestamp
+price: 299.00
+total_seats: 50
+seats_booked: 0
+mode: bus
+vehicle_class: seater
+arrival_time: null on seeded rows, set on admin-created rows
+seat_layout: {"pattern":"2+2"}
+status: scheduled
+
+Who
+- Create: admin POST /api/v1/admin/trips, or the seed upsert.
+- Read: public GET /api/v1/trips and GET /api/v1/trips/{id}. Admin list and get return the extra fields.
+- Update: admin PATCH times and price. Booking and cancel update seats_booked and status inside transactions.
+- Delete: admin DELETE /api/v1/admin/trips/{id}.
+
+5.4 Table public.users
+Fields
+- id, uuid, required, references auth.users.
+- email, text, optional in SQL.
+- display_name, text, optional.
+- role, text, required, default passenger. No SQL enum.
+- created_at, timestamptz, required, default now().
+- phone, text, optional.
+- is_active, boolean, required, default true.
+
+Example
+id: same as the auth user
+email: buyer@college.edu
+display_name: Asha
+role: passenger
+phone: null
+is_active: true
+
+Who
+- Create: confirmation trigger, or get_or_create_user, or seed_admin.
+- Read: the caller through GET /api/v1/me. Admin through GET /api/v1/admin/users. RLS lets an authenticated user SELECT only their own row.
+- Update: passenger PATCH /api/v1/me for display_name and phone. Admin for role and is_active. get_or_create_user may update email.
+- Delete: not exposed. Deleting the auth user cascades.
+
+5.5 Table public.locations
+Fields
+- id, uuid, required.
+- name, text, required, not blank.
+- kind, text, required, default city. Check city or station.
+- code, text, optional.
+- is_active, boolean, required, default true.
+- created_at, timestamptz, required, default now().
+- Unique (name, kind).
+
+Example
+name: Delhi
+kind: city
+code: DEL
+is_active: true
+
+Who
+- Create: admin POST /api/v1/admin/locations, and the seed. schema.sql also inserts distinct route endpoints as cities.
+- Read: public GET /api/v1/locations, max 10 matches in LocationService.search. Admin list returns all active rows.
+- Update: location repository has upsert used by the seed, which can refresh code. There is no admin PATCH location route in admin.py.
+- Delete: no route.
+
+Locations are a name catalog. routes.origin is still text, not a foreign key. The reason, written in schema.sql: routes stay origin and destination text. The alternative, a foreign key, would stop a typo. The code instead checks the name in AdminRouteService._known_place. A bus route must match a city. A train route must match a station. Origin and destination must differ. That last check is in _places.
+
+5.6 Table public.seats
+Fields
+- id, uuid, required.
+- trip_id, uuid, required, references trips, ON DELETE CASCADE.
+- seat_number, text, required. Unique with trip_id.
+- vehicle_class, text, optional.
+- coach, text, optional.
+- status, text, required, default free. Check free or booked.
+
+Example
+trip_id: uuid
+seat_number: 1A
+status: free
+coach: null
+
+Who
+- Create: admin trip create, or seed, or the schema backfill that numbers 1..total_seats for trips that have none.
+- Read: public GET /api/v1/trips/{id}/seats. SeatService omits passenger identity and maps any status other than free to booked.
+- Update: booking and cancel transactions only.
+- Delete: cascade when the trip is deleted. No separate seat delete route.
+
+There is no held status.
+
+5.7 Table public.bookings
+Fields
+- id, uuid, required.
+- user_id, uuid, required, references users, ON DELETE CASCADE.
+- trip_id, uuid, required, references trips, ON DELETE RESTRICT. A trip cannot be deleted while a booking row exists. delete_permanently deletes bookings first.
+- status, text, required, default confirmed. Check confirmed or cancelled.
+- total_price, numeric(10,2), required. Copied from the trip price times the seat count at booking time. A later price edit does not rewrite it. The admin PATCH comment says stored booking totals are left unchanged.
+- created_at, timestamptz, required, default now().
+- cancelled_at, timestamptz, optional.
+
+Example
+status: confirmed
+total_price: 299.00
+user_id: the passenger uuid
+trip_id: the trip uuid
+
+Who
+- Create: passenger POST /api/v1/bookings.
+- Read: that passenger, or an admin. No public route.
+- Update: cancel sets status cancelled and cancelled_at. No general edit route.
+- Delete: only as part of permanent trip delete.
+
+5.8 Table public.booking_seats
+Fields
+- id, uuid, required.
+- booking_id, uuid, required, references bookings, ON DELETE CASCADE.
+- seat_id, uuid, required, references seats, ON DELETE RESTRICT.
+- trip_id, uuid, required, references trips, ON DELETE RESTRICT.
+- seat_number, text, required.
+- passenger_name, text, required, not blank.
+- status, text, required, default booked. Check booked or cancelled.
+
+The partial unique index uq_booking_seats_active on (trip_id, seat_number) WHERE status = booked is the database guarantee that two active rows cannot hold one seat. Cancelling sets status to cancelled, so the pair can be booked again.
+
+Who: same as bookings. The passenger name is not on the public seat map.
+
+5.9 Relationship diagram
+
+  auth.users
+      | id
+      v
+  public.users ----< bookings >---- trips >---- routes
+                       |              |
+                       |              +----< seats
+                       v
+                  booking_seats >----- seats
+                       |
+                       +-- also stores trip_id and seat_number
+
+  locations    (names only, no foreign key to routes)
+
+5.10 Lifecycle of a booking
+STATUS: IMPLEMENTED.
+
+1. Admin or seed creates a route and a trip. Trip create inserts seat rows with status free and seats_booked 0.
+2. A passenger books. The transaction inserts bookings confirmed, inserts booking_seats booked, sets seats to booked, and adds to trips.seats_booked.
+3. Before departure the passenger can cancel. Seats return to free, booking_seats become cancelled, bookings become cancelled, seats_booked decreases.
+4. After departure the passenger cancel is rejected with TRIP_DEPARTED. An admin can still cancel.
+5. Admin cancel of the whole trip marks the trip cancelled, cancels confirmed bookings, frees seats, and sets seats_booked to 0. The trip row remains, so the route still cannot be hard-deleted.
+6. Admin permanent delete removes booking_seats, bookings, the trip, and seats by cascade.
+7. A cancelled booking stays as history until that trip delete. There is no archive table.
+
+State words the API adds, which are not columns
+- Booking state upcoming, past, or cancelled. Computed in BookingService._state from status and departure_time.
+- Trip display status departed. Computed, not stored. Stored status stays scheduled until someone cancels it.
+
+
+6. SECURITY RULES
+
+6.1 What the rules file is
+STATUS: IMPLEMENTED as Postgres RLS in supabase/schema.sql.
+STATUS: PLANNED for a Firestore rules file. There is no firestore.rules. The text below is the real policy set.
+
+The header comment in schema.sql says all writes go through FastAPI with the service-role key, which bypasses RLS. That is the design. RLS is the lock on the anon key and on a normal user JWT used against PostgREST directly.
+
+Full policies, copied from the file. The discovery block is duplicated later in the same file with the same policy text.
+
+ALTER TABLE routes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE trips ENABLE ROW LEVEL SECURITY;
+ALTER TABLE users ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "routes_select_public" ON routes
+  FOR SELECT TO anon, authenticated USING (true);
+
+CREATE POLICY "trips_select_public" ON trips
+  FOR SELECT TO anon, authenticated USING (true);
+
+CREATE POLICY "users_select_own" ON users
+  FOR SELECT TO authenticated USING (auth.uid() = id);
+
+ALTER TABLE locations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE seats ENABLE ROW LEVEL SECURITY;
+ALTER TABLE bookings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE booking_seats ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "locations_select_public" ON locations
+  FOR SELECT TO anon, authenticated USING (true);
+
+CREATE POLICY "seats_select_public" ON seats
+  FOR SELECT TO anon, authenticated USING (true);
+
+bookings and booking_seats have RLS enabled and no CREATE POLICY statements. The comment says that is on purpose so the anon key cannot read passenger names.
+
+Plain language
+- anon is a request that is not logged in. authenticated is a request carrying a user JWT.
+- SELECT means read. USING (true) means every row is readable.
+- No policy exists for INSERT, UPDATE, or DELETE on any of these tables. In Postgres, when RLS is enabled and no policy allows the command, the command is denied for anon and authenticated.
+- users_select_own allows a logged-in person to read only the row whose id equals their auth id.
+- The service role skips these policies. FastAPI uses that role.
+
+6.2 Per table, through PostgREST with the anon or user key
+- routes: read all rows, including inactive. No create, update, or delete.
+- trips: read all rows, including cancelled. No writes.
+- locations: read all rows, including inactive. No writes.
+- seats: read all rows, including status. No passenger name on this table. No writes.
+- users: a logged-in user can read their own row. They cannot update it here, so they cannot set role to admin through PostgREST.
+- bookings and booking_seats: no read and no write for anon or authenticated.
+
+6.3 Per table, through this API
+The API uses the service role, then applies its own checks.
+- Public routes filter is_active in RouteService. They do not rely on RLS for that filter.
+- Passenger booking reads are limited to user_id in BookingService and BookingRepository.
+- Admin routes all depend on require_admin.
+- Profile update depends on require_passenger and a schema that rejects role and email.
+
+6.4 Attack scenarios
+Privilege escalation. An attacker puts role admin inside a hand-made JWT. verify_token does not read that claim. get_current_user loads public.users.role. The attack fails unless they can sign the token with Supabase's key or steal the service-role key.
+
+Reading another user's ticket. GET /api/v1/bookings/{id} loads the row and, if user_id differs, raises BOOKING_FORBIDDEN, HTTP 403. Direct PostgREST with the user JWT cannot read bookings because there is no policy. The attack fails on both paths.
+
+Writing a seat as booked with the anon key. RLS has no INSERT or UPDATE policy on seats. PostgREST denies it. The attack fails unless the service-role key is leaked.
+
+Booking a seat that was just taken. The transaction locks the seat and the unique index rejects a second active row. The loser gets 409. See section 7.
+
+Disabling the role check by calling the repository from a public route. The public routes do not call booking create. A new public route that forgot require_passenger would be a real hole because the service role would still write. That is a gap in depth: authorization is in the route, not in the database, for writes.
+
+Email enumeration. POST /api/v1/auth/check-status tells the caller verified, unverified, or not_found. The rules do not stop this. It is an application choice.
+
+Reading inactive routes or every seat with the anon key from the frontend. The anon key is in the frontend env example. RLS allows those SELECTs. The FastAPI filters can be bypassed by calling Supabase REST directly. Impact: catalog data and seat status leak, which the public API already shows for active data. Inactive routes and raw seat rows are the extra leak. Passenger names do not leak on this path.
+
+6.5 Weaknesses
+STATUS: PARTIAL. The policies exist and match the comments. Gaps:
+
+- Service role bypass means RLS is not a second check on API bugs.
+- Public SELECT policies do not filter is_active or status.
+- bookings with zero policies is correct for denial, but it is easy to add a permissive policy later and open names. There is no test in the repo that executes the SQL policies.
+- users.role has no CHECK constraint.
+- No rate limit, no lockout, no audit table.
+- An admin can disable their own account. set_status does not compare actor id.
+- schema.sql's duplicated policy block can drift.
+
+
+7. CORE BUSINESS LOGIC
+
+7.1 Operations
+STATUS: IMPLEMENTED unless a line says otherwise.
+
+Search locations. LocationService.search loads all locations, drops inactive, optional kind filter, case-insensitive name or code, sorts by name, returns at most 10.
+
+List public routes. RouteService.list_routes keeps is_active routes, counts confirmed bookings per route by listing booking trip ids, and sorts. Popular is the same list cut at 10.
+
+List trips. TripService.get_trips asks TripRepository for a filtered page. Filters: origin, destination, date, mode, min price, max price, sort, page, limit. The route rejects min_price greater than max_price with INVALID_PRICE_RANGE.
+
+Seat map. SeatService.get_seat_map. Missing trip is 404. Empty seat list is allowed. Status other than free is reported as booked.
+
+Create booking. Section 7.2.
+
+Cancel own booking. BookingRepository.cancel_booking with as_admin false. Must be the owner, not already cancelled, and departure still in the future. Then the same transaction frees seats.
+
+Passenger dashboard. BookingService.dashboard counts upcoming, past, and cancelled in Python and picks the soonest upcoming trip.
+
+Update profile. Name and phone only.
+
+Admin location, route, trip, booking, and user operations. Section 9.
+
+Seed catalog. scripts/seed_data.py upserts 9 cities, 5 routes, and 15 trips, then inserts seats 1..N if the trip has none. Idempotent means a second run does not duplicate those ids, because the ids are uuid5 and the writes are upserts. Seats are skipped when any seat already exists for that trip.
+
+Seed admin. Section 4.6.
+
+7.2 Booking transaction, line by line
+STATUS: IMPLEMENTED in BookingRepository.create_booking.
+
+The function returns a small dict. The service turns an error string into an HTTP error. There is no retry loop.
+
+1. If trip_id or user_id is not a UUID, return trip_not_found. No database call.
+2. Open a connection with db.connect, which requires DATABASE_URL, rejects the IPv6-only direct host, and sets sslmode require.
+3. SELECT the trip joined to its route WHERE id equals the trip, FOR UPDATE OF t. FOR UPDATE locks the trip row until commit or rollback. A second transaction that wants the same trip waits.
+4. If no row, rollback and return trip_not_found.
+5. If trip status is cancelled, rollback and return trip_cancelled.
+6. If departure_time is now or earlier, in UTC, rollback and return trip_departed. UTC is the zero-offset world clock. as_utc converts the stored time before comparing.
+7. SELECT the seat rows for this trip whose seat_number is in the request, ORDER BY seat_number, FOR UPDATE. The locks are taken in seat-number order, which keeps two bookings that overlap from deadlocking as easily. A deadlock is two transactions each waiting for a lock the other holds.
+8. If any requested number is missing, rollback and return seat_missing.
+9. If any locked seat status is not free, rollback and return seat_taken.
+10. total is the trip price times the number of seats, as a decimal, so money is not a binary float inside the transaction.
+11. INSERT bookings with status confirmed and that total. RETURNING id and created_at.
+12. For each seat, INSERT booking_seats with status booked, the seat id, the trip id, the seat number, and the passenger name.
+13. UPDATE seats SET status booked for those numbers.
+14. UPDATE trips SET seats_booked = seats_booked + the count. The CHECK constraint rejects a count above total_seats.
+15. commit. If any statement failed earlier, the with-block rolls back because commit was not reached, except the explicit rollbacks already returned.
+16. UniqueViolation or CheckViolation returns seat_taken. That is the backstop if two transactions somehow both passed the free check. With FOR UPDATE they should not both pass. The unique index still makes a double active row impossible.
+17. ForeignKeyViolation returns user_missing, which becomes PROFILE_REQUIRED. The route calls get_or_create_user first, so this should be rare.
+18. After commit, the function builds the response in Python and adds origin and destination codes from the locations table. A failure in that read does not undo the booking. The codes are display-only.
+
+Collision story
+Buyer A and buyer B both request seat 1A.
+Both pass the application duplicate check.
+One of them acquires FOR UPDATE on the trip row first. The other waits on that lock, because both lock the trip before the seats.
+The first sees the seat free, inserts, marks the seat booked, commits, and releases the lock.
+The second then reads the seat and sees status booked, rolls back, and the API returns 409 SEAT_ALREADY_BOOKED.
+If they asked for different seats on the same trip, they still queue on the trip lock. That is simpler and safer, and it means one trip is a single-file line for bookings. See section 12.
+
+No automatic retry. The client may send a new request for a different seat. The failed request wrote nothing.
+
+Cancel transaction, same file, cancel_booking
+1. Reject a bad booking id.
+2. SELECT the booking joined to trip and route, FOR UPDATE OF b, t. Lock booking and trip together.
+3. Not found, not owner (unless as_admin), already cancelled, or departed (unless as_admin) each roll back with an error code.
+4. SELECT booked booking_seats FOR UPDATE.
+5. SELECT and then UPDATE those seats to free.
+6. UPDATE booking_seats to cancelled.
+7. UPDATE bookings to cancelled and set cancelled_at to now().
+8. UPDATE trips.seats_booked down by the number of seats, and never below 0, using GREATEST.
+9. commit.
+
+7.3 Trip create transaction
+STATUS: IMPLEMENTED in TripRepository.create_with_seats.
+
+AdminTripService.create checks arrival is after departure, then generate_seats in seat_layout.py. Patterns 2+2, 2+3, 2+1, and 1+1 build row letters. sequence builds 1..N. coaches build codes like S1-1. The count must equal total_seats or the API returns LAYOUT_MISMATCH or LAYOUT_INVALID.
+
+The transaction locks the route, rejects a missing or inactive route, inserts the trip as scheduled with seats_booked 0, then inserts every seat as free, then commits. A failure leaves neither the trip nor the seats.
+
+7.4 Trip cancel and delete
+STATUS: IMPLEMENTED in cancel_with_bookings and delete_permanently. Described in section 5.10. Cancel does not delete the trip. Delete removes bookings first because the foreign key is ON DELETE RESTRICT, then deletes the trip. Seats cascade.
+
+7.5 Other integrity rules
+- One request cannot name the same seat twice: DUPLICATE_SEAT.
+- Price range: INVALID_PRICE_RANGE.
+- Route deactivate fails with ROUTE_HAS_FUTURE_TRIPS when a non-cancelled trip on that route still departs in the future.
+- Route hard delete fails per id with ROUTE_HAS_TRIPS when any trip remains, including cancelled and past trips.
+- A passenger cannot cancel after departure. An admin can.
+
+
+8. REAL-TIME DATA SYNCHRONIZATION
+
+8.1 Listeners
+STATUS: PLANNED for live database listeners.
+A listener is a subscription that pushes each change to the client. The backend has no Supabase Realtime channel, no websocket route, and no Firestore onSnapshot. A search of the backend for realtime and channel calls found nothing.
+
+What exists instead is a normal read: GET /api/v1/trips/{trip_id}/seats, function get_trip_seats. The frontend polls it. Polling means the client asks again on a timer. The timer is not in this backend. Each call is independent. Nothing is attached or removed on the server.
+
+How another user sees a booking: the writer commits the seat update. The next reader's SeatService.get_seat_map selects seats for that trip and returns status booked. There is no push.
+
+8.2 How a listener should be built if required
+Add Supabase Realtime on public.seats, or a websocket that listens to Postgres NOTIFY. The booking transaction already updates the seat row, so a listener on that table would fire after commit. Remove the subscription when the client leaves the trip page. Keep the unique index. A listener does not replace the transaction.
+
+8.3 Read cost
+STATUS: IMPLEMENTED as request counts, not as Firestore reads.
+Firestore free-tier read quotas do not apply, because Firestore is not used. UNCLEAR: the Supabase plan's request or egress quota. It is not written down in the repo.
+
+Worked estimate for the design that does exist
+One open trip page that polls every 4 seconds sends 15 GET /trips/{id}/seats calls per minute. Each call is one PostgREST select of that trip's seats, plus the trip lookup inside SeatService. Ten browsers on the same trip are about 150 seat-map requests per minute, plus the original booking POSTs. A 50-user load test of the booking endpoint, as written, is 50 POSTs, not 50 times the poll. See section 12.
+
+There is no server-side cache, so every poll hits Postgres.
+
+
+9. ADMIN OPERATIONS
+
+Every route in backend/app/api/v1/admin.py depends on require_admin. That loads the token, rejects a disabled account, and requires public.users.role equal to admin. A passenger receives 403 ADMIN_REQUIRED.
+
+9.1 Locations
+- GET /api/v1/admin/locations. Reads all rows, returns active ones. Writes nothing.
+- POST /api/v1/admin/locations. Body name, kind city or station, optional code. Writes one locations row. Duplicate name and kind becomes a conflict in the repository.
+
+9.2 Routes
+- POST /api/v1/admin/routes. Writes a route after checking both ends exist and match the mode's kind.
+- GET /api/v1/admin/routes. Reads all routes. Page is sliced in Python.
+- PATCH /api/v1/admin/routes/{route_id}. Updates the fields sent.
+- POST /api/v1/admin/routes/{route_id}/activate. Sets is_active true.
+- DELETE /api/v1/admin/routes/{route_id}. This is a soft delete. It sets is_active false, unless a future non-cancelled trip exists.
+- POST /api/v1/admin/routes/delete. Hard delete. Writes a delete only when the route has zero trips. Others come back in blocked with a code.
+
+9.3 Trips
+- POST /api/v1/admin/trips. Writes the trip and seats in one transaction. Section 7.3.
+- GET /api/v1/admin/trips. Reads trips. Filters mode, status (scheduled, cancelled, departed), route_id, and date. departed is computed.
+- GET /api/v1/admin/trips/{trip_id}. One trip with admin fields.
+- PATCH /api/v1/admin/trips/{trip_id}. Updates departure, arrival, or price. Does not update bookings.total_price.
+- POST /api/v1/admin/trips/{trip_id}/cancel. Transaction in section 7.4.
+- DELETE /api/v1/admin/trips/{trip_id}. Permanent delete.
+- GET /api/v1/admin/trips/{trip_id}/summary. Reads the trip and every booking on it. sold is the count of booking_seats with status booked on confirmed bookings. revenue is the sum of those bookings' total_price. remaining is total_seats minus sold, not below zero. This does not use trips.seats_booked, so the two numbers can be compared.
+- GET /api/v1/admin/trips/{trip_id}/bookings. One row per seat. paid is the booking total divided by the number of seats on that booking, rounded to 2 decimals.
+
+9.4 Bookings and dashboard
+- GET /api/v1/admin/dashboard/stats. AdminBookingService.stats.
+  trip_count is the number of trips returned by get_all_with_routes that have an id. That includes cancelled trips.
+  booking_count is every booking row from list_all, including cancelled.
+  seats_sold counts booking_seats with status booked on bookings whose status is confirmed.
+  revenue sums total_price of confirmed bookings only.
+  Both list calls are capped at 10000 rows in the repository. Above that, the totals are short. That is a real limit.
+- GET /api/v1/admin/bookings. Filters status, trip id, departure date, and a user search against id, email, name, or passenger name. Counts are computed in Python, then the page is sliced.
+- POST /api/v1/admin/bookings/{booking_id}/cancel. cancel_booking with as_admin true. Skips the owner check and the departure check.
+
+9.5 Users
+- GET /api/v1/admin/users. Optional q, role, and status. Counts all, active, admins, and disabled, then slices the page.
+- POST /api/v1/admin/users/{user_id}/role. Writes users.role. Cannot demote yourself.
+- PATCH /api/v1/admin/users/{user_id}/status. Writes users.is_active.
+
+
+10. SERVER-SIDE CODE
+
+STATUS: IMPLEMENTED. This project has a full API. It does not use Cloud Functions or a client-only database. The API exists so that transactions, the service-role key, and role checks stay off the browser.
+
+10.1 Public routes
+Prefix /api/v1 unless noted. Authorization none means no bearer token.
+
+- GET /health and GET /api/v1/health. Function health_check. Input none. Output status ok and environment. Errors: none expected.
+- GET /api/v1/locations. search_locations. Query q up to 80 characters, kind city or station. Output up to 10 locations. Errors: 500 on an unexpected failure.
+- GET /api/v1/routes/popular. popular_routes. Output up to 10 PopularRoute objects.
+- GET /api/v1/routes. list_routes. Query mode, limit 1 to 100 default 50, sort. Output a list.
+- GET /api/v1/trips. list_trips. Query filters in section 7. Output TripPage items, total, page, limit. 400 INVALID_PRICE_RANGE.
+- GET /api/v1/trips/{trip_id}. get_trip. 404 if missing or not a uuid the repository accepts.
+- GET /api/v1/trips/{trip_id}/seats. get_trip_seats. Output trip_id and seats. 404 if the trip is missing.
+- POST /api/v1/auth/check-status. Body email. Output status, email, message. Public. See section 4.2.
+
+10.2 Passenger routes
+Authorization: bearer token, active user, role passenger.
+
+- GET /api/v1/me. Any active role, including admin, because it uses get_current_user, not require_passenger. Output UserOut. Creates the profile on first call.
+- PATCH /api/v1/me. Passenger only. Body display_name and phone. Extra fields are rejected by the schema. Output UserOut.
+- GET /api/v1/me/dashboard. Passenger only. Output next trip and three counts.
+- POST /api/v1/bookings. Body CreateBookingRequest. Output BookingOut. 201, or 400, 403, 404, 409 as in section 7.2.
+- GET /api/v1/bookings/me. Query status upcoming, past, or cancelled. page and limit. Output a page. The repository loads the caller's bookings up to 10000 and the service slices them.
+- GET /api/v1/bookings/{booking_id}. 404 or 403 if it is not yours.
+- DELETE /api/v1/bookings/{booking_id}. Cancels. Output the cancelled booking. 400 if already cancelled or departed.
+
+10.3 Admin routes
+Authorization: bearer token, active user, role admin. Inputs and outputs match section 9. Common errors are 401, 403 ADMIN_REQUIRED, 404 with a code, 400 with a code, and 409 for route conflicts.
+
+10.4 Scripts
+- scripts/seed_data.py, function main. No HTTP. Needs SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY. Writes locations, routes, trips, and seats.
+- scripts/seed_admin.py. Needs DATABASE_URL, ADMIN_EMAIL, and ADMIN_PASSWORD. Writes auth.users, auth.identities, and public.users. Does not print the password.
+
+10.5 Error handling
+register_exception_handlers maps BadRequestError to 400, UnauthorizedError to 401, ForbiddenError to 403, NotFoundError to 404, ConflictError to 409. The JSON is detail, plus code when set. Any other exception is logged and returned as 500 Internal server error without the raw message. FastAPI's own request-validation errors stay in FastAPI's default 422 shape. HTTP 422 means the body failed the schema. The generic handler does not replace those.
+
+10.6 Logging
+Each request logs method, path, status, and duration in milliseconds. The log line does not include the Authorization header or the body. Unhandled exceptions log a stack trace through logger.exception.
+
+
+11. QUERIES AND INDEXES
+
+11.1 Indexes in supabase/schema.sql
+STATUS: IMPLEMENTED as SQL. There is no firestore.indexes.json.
+STATUS: PLANNED to deploy indexes as a separate command. Today they are created only when someone runs schema.sql.
+
+- idx_trips_route_id on trips(route_id). Helps joins from a route to its trips.
+- idx_trips_departure_time on trips(departure_time). Helps a date filter if the query uses that column in SQL.
+- idx_locations_name on locations(name).
+- idx_routes_is_active on routes(is_active).
+- idx_trips_status on trips(status).
+- idx_seats_trip_id on seats(trip_id).
+- idx_bookings_user_id on bookings(user_id).
+- idx_bookings_trip_id on bookings(trip_id).
+- idx_bookings_status on bookings(status).
+- idx_booking_seats_booking_id on booking_seats(booking_id).
+- Unique seats (trip_id, seat_number).
+- Unique partial uq_booking_seats_active on booking_seats (trip_id, seat_number) WHERE status = booked.
+- Unique locations (name, kind).
+- Primary keys on every table.
+
+11.2 How queries actually run
+STATUS: PARTIAL relative to those indexes.
+
+Many list methods load a capped set and filter in Python: admin routes, admin bookings, admin users, popular routes, location search, booking list for a user. Those queries are select with a limit, often 10000. They do not pass origin, date, or page into SQL. The indexes still help the transaction lookups by primary key and by trip_id. They do less for the in-memory filters, because the database is not asked to filter.
+
+TripRepository is the place that can push trip filters into the query. The public trip list uses it. Admin trip list uses get_all_with_routes and then filters. UNCLEAR: the exact SQL string inside every TripRepository filter branch was not repeated here line by line. The route list_trips shows the query parameters that exist. The repository file is backend/app/repositories/trip_repository.py.
+
+The booking transaction queries are by primary key or by trip_id plus seat_number. Those match the primary key, idx_seats_trip_id, and the unique seat pair.
+
+11.3 Pagination and read reduction
+STATUS: PARTIAL.
+
+- API page and limit exist on trips, bookings, and admin lists. limit is at least 1 and at most 100.
+- For bookings and most admin lists, pagination happens after the rows are already in the Python process. That reduces the JSON sent to the browser. It does not reduce the database read below the repository cap.
+- Location search stops at 10 results after an in-memory scan.
+- Seat map reads one trip's seats, which is the right width for a poll.
+- list_confirmed_trip_ids, list_all, list_for_user, list_for_trip, and user list_all all call .limit(10000). The comment says this is the PostgREST row cap they chose to set in code. UNCLEAR: the project's real PostgREST max-rows setting in the dashboard. If the dashboard max is lower, the lower number wins.
+
+There is no cursor. A cursor is a bookmark that says where the next page starts in the database. The alternative used here is offset in memory: start = (page - 1) * limit. That is simple and, past a few thousand rows, wasteful.
+
+
+12. SCALABILITY
+
+Scalability means the system can take more load by adding capacity, or it can use pay-per-use capacity. This design is one API process plus one Postgres database.
+
+12.1 How each part scales
+STATUS: PARTIAL.
+
+- Uvicorn, as documented, is one process on one machine. It does not add workers by itself. To scale the API you would run more processes behind a load balancer. A load balancer spreads requests across copies. Nothing in the repo does that. FastAPI itself does not store booking state in memory, so more than one process is safe if they share the same DATABASE_URL.
+- Supabase Auth is hosted. Its scale is the vendor's. This API adds one JWKS lookup, then cached keys.
+- Postgres on Supabase scales to the plan's CPU, connections, and disk. The code opens a new psycopg connection per booking, cancel, trip create, trip cancel, and trip delete. Under a rush, connection count is the first database limit you will feel. The session pooler exists to reduce that, but each transaction still holds a session until commit.
+- PostgREST scales with Supabase. The heavy list methods pull up to 10000 rows per call into the API process.
+
+12.2 Bottlenecks found in this design
+STATUS: IMPLEMENTED as limits. The fix is the change that would remove them. Those fixes are not built.
+
+- One trip row is locked for the whole booking. Two different seats on the same trip still wait. That prevents seat-count races and deadlocks. It caps bookings on one trip to one at a time. Fix: lock only the seat rows, in a fixed order, and update seats_booked with a single conditional UPDATE that checks the total. Keep the unique index.
+- seats_booked is a counter on the trip row. Every booking writes that one row. Postgres can do that, but it is the hot row. The unique index on booking_seats is the real double-book lock. The counter is a convenience and a CHECK. Fix: compute seats_booked from seats, or accept the hot row for a college load.
+- In-memory pagination and 10000 caps. A catalog bigger than the cap is silently incomplete, including dashboard revenue. Fix: filter and page in SQL, and use COUNT queries for totals.
+- No HTTP cache and no seat-map cache. Polling multiplies reads. Fix: short cache per trip id, or a listener so idle browsers do not poll. Section 8.
+- check-status list_users scans Auth users if the SQL function is missing. Fix: require the function and delete the scan.
+- New database connection per transaction. Fix: a small pool in the API process. psycopg supports pools. This code calls psycopg.connect each time.
+
+12.3 Load test
+STATUS: IMPLEMENTED as a skipped pytest, not as a hosted load product.
+
+Tool: Python pytest plus httpx plus ThreadPoolExecutor. File backend/tests/load/concurrent_booking.py. Function test_concurrent_booking_allows_one_winner.
+
+Scenario: 50 parallel POST /api/v1/bookings for the same trip, the same seat, and the same passenger token. REQUESTS = 50. Workers = 50. Timeout 30 seconds.
+
+It does not run in a normal pytest. It skips unless RUN_BOOKING_LOAD=1. That is how you avoid hitting a live project by accident.
+
+How to run, from the backend directory, against a running API and a real trip:
+
+RUN_BOOKING_LOAD=1
+BOOKING_BASE_URL=http://localhost:8000
+BOOKING_TOKEN set to a passenger access token
+BOOKING_TRIP_ID set to a trip uuid
+BOOKING_SEAT set to a free seat number
+python -m pytest tests/load/concurrent_booking.py -q
+
+The file's docstring shows those variables on one command.
+
+How to keep the bill small
+- Point BOOKING_BASE_URL at a local API.
+- Use a seed trip, not a trip you need to demo afterwards, because the winner consumes the seat.
+- 50 requests is the whole test. Do not raise REQUESTS until you mean to.
+- Do not loop it. There is no ramp-up and no think time in the script.
+
+How to read the result
+- Pass: exactly one response is HTTP 201 and the other 49 are HTTP 409.
+- Fail if two 201s appear. That would mean two confirmed bookings for one seat. The unique index should make that impossible. If you see it, the index is missing or the test hit two trips.
+- Fail if you see 401. The token is missing, expired, or not a passenger.
+- Fail if you see 400 TRIP_DEPARTED or TRIP_CANCELLED. Pick a future scheduled trip.
+- Other codes, such as 500, mean the API or the database failed. Read the API log. The test only asserts 201 and 409, so a mix of 500 and 201 fails the count.
+
+The test uses one user. That still proves the seat lock. It does not prove that 50 different accounts can all pass require_passenger. Add more tokens only if you need that proof.
+
+
+13. AVAILABILITY AND RELIABILITY
+
+13.1 What stays up
+STATUS: PARTIAL.
+
+- Supabase Auth and Postgres stay up according to Supabase's own service, in the region you chose. This repo does not configure multi-zone replicas.
+- The API stays up only while the machine running Uvicorn stays up. A laptop sleep is an outage. There is no process supervisor file, no Docker restart policy, and no second instance.
+- Health check GET /health returns ok without touching the database. A database outage can still look healthy. That is a gap. A deeper check would run SELECT 1 on DATABASE_URL and return 503 if it fails. HTTP 503 means unavailable. That check is not written.
+
+13.2 Single points of failure
+- One Supabase project.
+- One DATABASE_URL.
+- One API process in the documented run command.
+- The service-role key: if it is rotated and the API is not updated, every repository call fails.
+- JWKS: if Supabase Auth is unreachable and no HS256 secret is set, every protected route returns 401. Public trip reads still work, because they do not verify a token. They still need PostgREST.
+
+13.3 Backup and export
+STATUS: PLANNED as an operated procedure. schema.sql can recreate empty tables. It is not a data backup. Seed data can be reinserted for the demo catalog. Real bookings cannot be rebuilt from the repo.
+
+Supabase projects usually have dashboard backups on paid plans. UNCLEAR: whether backups are enabled for this project, and what the retention is. To export by hand you would use pg_dump against DATABASE_URL. That command is not scripted here. Do not put the dump in git.
+
+Recovery of the demo: create a Supabase project, run schema.sql, run seed_data, run seed_admin, start the API. Bookings made before the loss are gone unless a dump exists.
+
+13.4 Availability demonstration
+STATUS: PLANNED. No script switches regions or kills a node on a timer.
+
+A demonstration that matches this code:
+
+1. Start the API. Show GET /health returns status ok and environment.
+2. Stop the API process. Show the browser cannot reach it. Start it again. Show health returns. That demonstrates a single process as a point of failure and a manual restart as recovery.
+3. Leave the API up and use a wrong DATABASE_URL in a second terminal only if you can restore the file. A safer version: show that a booking returns 500 when the database cannot be reached, while GET /health still says ok. Say clearly that health does not check Postgres.
+4. Show two browsers on one trip. Book in one. The other sees the seat taken on its next read. That is consistency, not geographic failover.
+
+Do not claim a multi-region failover. It is not built.
+
+
+14. SECURITY
+
+14.1 By layer
+STATUS: PARTIAL. Reviewed from the code, not from a live penetration test.
+
+Infrastructure. Supabase holds the database and Auth. The API machine is whoever runs Uvicorn. There is no VPC, security group, or private-link config in the repo. A VPC is a private network. The database is reached over TLS because sslmode require is set. Anyone who has DATABASE_URL can connect from the internet if the pooler allows that password. Supabase poolers are password-protected. They are not locked to one IP in this repo.
+
+Network. CORS allows only listed origins and the methods GET, POST, PUT, PATCH, DELETE, OPTIONS. Headers allowed are Authorization and Content-Type. allow_credentials is true. CORS is not authentication. A non-browser client can still call the API. HTTPS depends on the host. Localhost is HTTP. Production TLS is not configured in this repo.
+
+Application. Tokens are verified. Roles come from the database. Passengers cannot book as an admin route and admins cannot use passenger booking routes. Ownership is checked on get and cancel. Schemas cap seat count, string length, and page size. Unknown profile fields are rejected. The service role is server-side only.
+
+Data. RLS as in section 6. Passenger names are not in the seat map. Passwords are in auth.users as a bcrypt hash written by seed_admin through extensions.crypt. The API never stores the password. Booking totals use numeric in SQL and Decimal in the transaction.
+
+14.2 Secrets
+Names only.
+
+- SUPABASE_SERVICE_ROLE_KEY. backend/.env. Used by get_supabase_client. Full bypass of RLS.
+- DATABASE_URL. Contains the database password. Used by db.connect and seed_admin.
+- ADMIN_PASSWORD. Used by seed_admin only. Hashed into auth.users. Not printed.
+- ADMIN_EMAIL. Not secret by itself, but it identifies the admin.
+- SUPABASE_JWT_SECRET. Optional. If set, it can verify HS256 tokens. Treat it as secret.
+- SUPABASE_URL. Not secret. Identifies the project.
+- The frontend anon key is not read by this API. It is public by Supabase's design. It is still a key: RLS must stay tight because the browser has it.
+
+.env is not an example file. Do not commit it. The example file uses placeholders.
+
+14.3 Abuse, validation, encryption, logging
+- Abuse prevention: input limits and the seat transaction. No rate limit, no CAPTCHA, no IP block list. check-status and login-status probing are open. STATUS: PARTIAL.
+- Validation: Pydantic models on bodies and Query constraints on routes. UUID checks before SQL in the booking and trip repositories. Seat layout checked before insert. Location names must already exist for admin routes.
+- Encryption in transit: psycopg sslmode require. Supabase URL is https in the example. Local API is http. At rest: depends on Supabase disk encryption. UNCLEAR: the exact at-rest setting. It is not in the repo. The application does not add its own column encryption.
+- Logging: request line and unhandled stack traces. Tokens are not intentionally logged. A 500 log could include a SQL exception. Avoid putting DATABASE_URL in those messages. The current db.py ValueError text does not include the password.
+
+14.4 Remaining risks, highest first
+1. Service-role key or DATABASE_URL leaked. Full data access, RLS irrelevant.
+2. Public check-status allows email enumeration, and the list_users fallback is an admin-API scan.
+3. Anon key plus public RLS lets a client bypass API filters for routes, trips, locations, and seats.
+4. Health check hides a database outage.
+5. No rate limit on booking or check-status.
+6. Admin can disable their own account and lock themselves out.
+7. users.role is unconstrained in SQL.
+8. Lists silently truncate at 10000 rows, which can under-report revenue.
+9. No token revocation.
+10. schema.sql duplication can cause a future policy edit to apply only once.
+
+
+15. DEPLOYMENT AND ENVIRONMENTS
+
+15.1 Variables
+STATUS: IMPLEMENTED for local names. STATUS: PLANNED for a production host. No production dashboard, no CI secret store, and no deploy script exist in the repo.
+
+- ENVIRONMENT. Settings and health. Local: backend/.env. Production: the process environment. Not set in a cloud file here.
+- FRONTEND_ORIGIN. CORS. Local default http://localhost:5173. Production should be the real site origin. Commas separate more than one.
+- SUPABASE_URL. Client and JWKS URL. Local .env. Same value in production.
+- SUPABASE_SERVICE_ROLE_KEY. Local .env only. Production process environment. Never the frontend.
+- DATABASE_URL. Local .env. Production process environment.
+- SUPABASE_JWT_SECRET. Optional. Only legacy HS256 projects.
+- ADMIN_EMAIL and ADMIN_PASSWORD. seed_admin.py only. Do not put them in the API host if you do not need to reseed there.
+- Load-test variables are not app settings: RUN_BOOKING_LOAD, BOOKING_BASE_URL, BOOKING_TOKEN, BOOKING_TRIP_ID, BOOKING_SEAT.
+
+15.2 Local setup from a clean machine
+STATUS: IMPLEMENTED as the README steps. There is no emulator.
+
+1. Install Python 3.10 or newer and git.
+2. Create a Supabase project. Enable email. For a class demo you may disable confirm email. That setting is in the dashboard, not in git.
+3. Open the SQL editor and run supabase/schema.sql once. Running it twice is intended to be safe, but the file repeats a large block. Prefer one successful run.
+4. Copy the project URL and service-role key.
+5. In the pooler settings, copy the session pooler URI on port 5432. Put it in DATABASE_URL with sslmode=require. Do not use db.<ref>.supabase.co.
+6. cd backend. Create a virtual environment. A virtual environment is a private set of installed packages. Install requirements.txt.
+7. Copy backend/.env.example to backend/.env and fill the values.
+8. python -m scripts.seed_data
+9. Put ADMIN_EMAIL and ADMIN_PASSWORD in .env. python -m scripts.seed_admin. Then sign in on the normal login page. Signup cannot make this admin.
+10. uvicorn app.main:app --reload --port 8000
+11. Open http://localhost:8000/docs for the generated API pages. Open http://localhost:8000/health.
+12. pytest from the backend directory. The load test stays skipped.
+
+There is no Firebase emulator and no Supabase CLI config in the repo. STATUS: PLANNED if you want offline Auth. You would add the Supabase CLI, run a local stack, and point SUPABASE_URL and DATABASE_URL at it. The Python code would not need a rewrite if those URLs change.
+
+15.3 Rule and index deployment
+STATUS: PARTIAL. Rules and indexes are the SQL file. Deploy means running that file in the SQL editor. There is no supabase db push config and no migration folder. A second environment needs the same file run by hand.
+
+15.4 Hosting and CI
+STATUS: PLANNED.
+
+The API is not given a production host in this repo. A simple path: run Uvicorn on a small virtual machine in the same region as Supabase, set the environment variables, put TLS in front of it, and set FRONTEND_ORIGIN to the website. Alternative: a container platform. No Dockerfile is present, so that image is not defined.
+
+CI, meaning an automatic test run on each change, is not configured. No workflow file exists. A later pipeline would install requirements.txt and run pytest without RUN_BOOKING_LOAD.
+
+
+16. COST AND QUOTAS
+
+16.1 Free-tier numbers
+STATUS: PLANNED as a filled-in table from the dashboard.
+UNCLEAR: the plan name and the numeric quotas. They are not in the source. Copy them from the Supabase project usage page before the presentation. Do not quote a generic free-tier figure as if this repo set it.
+
+Limits that are in code, and what fails first
+- 6 seats per booking. The 7th seat never reaches the database. The schema returns 422.
+- 10000-row reads. The 10001st booking is missing from admin totals and from list methods. Dashboard revenue is then wrong. This fails closed in the sense of a short list, but it fails open in the sense of a quiet under-count. This is the first application limit a large seed would hit. The demo seed is 15 trips, so it does not hit it.
+- Connection storms. Many parallel bookings each open a connection. If the pooler or the database refuses, the request becomes a 500. The load test of 50 is the practical check.
+- Seat lock queue. Extra bookings on one trip wait. They do not corrupt data. They get slower, then 409 if they wanted a taken seat.
+- JWKS and Auth availability. Protected routes fail with 401 before the database quota matters.
+
+16.2 Demo estimate versus load test
+A normal demo: a handful of page loads, a few seat-map reads per minute per open browser, and a few bookings. That is tiny next to any hosted database plan. The expensive pattern in this design is leaving many browsers polling seat maps for a long time, because there is no cache.
+
+The scripted load test is 50 booking POSTs and one successful row. Run it once.
+
+16.3 Fixed servers versus pay-per-use
+STATUS: IMPLEMENTED as a design you can explain. No bill is in the repo.
+
+This project is already mixed.
+- The API, if left on one classroom machine, is a fixed server. You pay for the machine even when nobody clicks. It falls over when that one machine is busy or asleep. Scaling means you buy a bigger machine or add a second one and a load balancer.
+- Supabase Auth and Postgres are pay-per-use or plan-based hosted services. A small demo sits inside a cheap or free allowance. A polling rush or a large database moves you to the next plan. You do not manage disks. You do hit the vendor ceiling suddenly: connections, disk, or monthly requests.
+
+Firestore, if adopted later, would bill per document read. The current poll would become a billed read every 4 seconds per browser. That is a reason the transaction stayed in Postgres and a reason a listener would be cheaper than polling if the class moves to Firestore. It is not a reason to claim Firestore is in use now.
+
+
+17. TESTING AND VERIFICATION
+
+17.1 What is in the repo
+STATUS: IMPLEMENTED as automated tests under backend/tests. They use pytest. Many are unit tests with stand-in repositories, and some are API tests.
+
+Files
+- tests/api/test_health.py. Health route.
+- tests/api/test_auth.py. Check-status.
+- tests/api/test_me.py. Profile.
+- tests/api/test_locations.py. Location search.
+- tests/api/test_routes.py. Public routes.
+- tests/api/test_trips.py. Trip list and detail.
+- tests/api/test_bookings.py. Booking routes.
+- tests/api/test_admin.py. Admin routes.
+- tests/unit/test_route_service.py. Popular routes and sorting.
+- tests/unit/test_trip_service.py. Trip rules.
+- tests/unit/test_booking_service.py. Booking and cancel rules.
+- tests/unit/test_user_service.py. Profile create and update.
+- tests/unit/test_location_service.py. Search limits.
+- tests/unit/test_seat_service.py. Seat map hiding of identity.
+- tests/unit/test_admin_services.py and test_admin_phase4.py. Admin totals, roles, and trip rules.
+- tests/unit/test_seed_admin.py. The admin seed helpers.
+- tests/load/concurrent_booking.py. Section 12.3. Skipped by default.
+
+Run: cd backend, activate the virtual environment, pytest.
+
+The tests do not connect to your live Supabase project unless the load test is switched on. Unit tests should not need DATABASE_URL.
+
+17.2 Cases to be able to explain
+Authentication. No header on GET /api/v1/me returns 401. A bad bearer format returns 401. An expired token returns 401. A valid passenger token returns the profile and does not take role from the token.
+
+Roles. A passenger token on GET /api/v1/admin/dashboard/stats returns 403 ADMIN_REQUIRED. An admin token on POST /api/v1/bookings returns 403 PASSENGER_REQUIRED. PATCH /api/v1/me with a role field is rejected by the schema. set_role of your own user to passenger returns CANNOT_DEMOTE_SELF. A disabled user receives USER_INACTIVE.
+
+Rules. These are not executed by pytest against Postgres. To verify RLS you would use the anon key in the SQL editor or PostgREST: SELECT on bookings should return no rows, UPDATE on users should fail, SELECT on your own users row should work when the JWT is sent. That manual check is the rules test. It is not automated. STATUS: PARTIAL.
+
+Concurrent booking. Section 12.3. One 201 and the rest 409.
+
+Real-time. There is no listener test because there is no listener. The matching test is: book a seat, call GET /api/v1/trips/{id}/seats, and see that seat as booked. A second client is just a second call.
+
+Load. The concurrent file is the load test. It checks status codes, not latency histograms. It does not record percentiles.
+
+17.3 Proving no conflicting writes
+After the load test, in the SQL editor:
+
+- The partial unique index makes two booked rows for the same trip and seat impossible. A failed insert would have been seat_taken, which the API maps to 409.
+- Confirm with a query that groups booking_seats by trip_id and seat_number where status is booked and the count is greater than 1. The result should be empty.
+- Confirm seats.status booked for that seat is a single row, and trips.seats_booked matches the number of seats with status booked on that trip.
+- Confirm bookings for that user and trip at status confirmed is one row, not 50.
+
+If the group query returns a row, the index is missing. Re-run the unique index statement from schema.sql and investigate before any further demo.
+
+
+18. TROUBLESHOOTING
+
+- Health works but every other route returns 500, and the log says SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be configured. The .env file is missing or the process was started from the wrong directory. pydantic-settings reads env_file .env relative to the working directory. Start Uvicorn from backend/.
+
+- Booking returns 500 and the message says DATABASE_URL must be configured. Add the pooler URL.
+
+- The error says DATABASE_URL uses the direct Supabase host, which is IPv6-only. Replace db.<ref>.supabase.co with the session pooler host and user postgres.<ref>.
+
+- 401 Failed to fetch JWKS keys. The API cannot reach SUPABASE_URL. Check the URL, TLS, and the machine network. certifi is there to fix a common macOS trust error. If this is an old HS256 project, set SUPABASE_JWT_SECRET.
+
+- 401 Token has expired. Sign in again.
+
+- 403 This account is disabled. An admin set is_active false. Enable it in the users table or through the admin API from a different admin. If you disabled yourself, use the SQL editor: update public.users set is_active true where email is yours.
+
+- 403 Admin access required. The profile role is not admin. Run seed_admin, or promote the user from an existing admin. Do not put a role in the token and expect it to work.
+
+- 403 Passenger access required. You are logged in as the admin and tried to book. Use a passenger account for the booking demo.
+
+- 409 One or more seats are already booked. The seat was taken. Pick another. This is success of the lock, not a bug.
+
+- 400 This trip has already departed. Seed dates are a few days ahead of the moment seed_data ran. If the demo is later, re-run seed_data. The trip ids are stable. Departure times are recomputed from now only when the upsert writes the trip row. Read seed_data before assuming a second run moves the dates. It upserts the trip dict from build_trips, which uses the current time, so a second run does move departures forward. Seats are left in place if they already exist.
+
+- 400 Create your profile before booking. public.users has no row and the insert did not happen. Call GET /api/v1/me first. The booking route already calls get_or_create_user, so this usually means the auth user id is not in auth.users and the foreign key failed.
+
+- Seed data says the table does not exist or pgrst205. schema.sql has not been applied, or PostgREST has not reloaded its schema cache. Run the SQL again and retry.
+
+- seed_admin exits asking for ADMIN_EMAIL and ADMIN_PASSWORD. They are not in the environment. They are not read by Settings because extra fields are ignored. export them or put them in backend/.env and run from backend/ so load_dotenv finds them.
+
+- seed_admin fails with UndefinedTable. schema.sql was not applied, or the extensions schema has no crypt. Supabase normally provides pgcrypto in extensions.
+
+- Popular routes or dashboard look short. You are above a 10000 row cap, or PostgREST max rows is lower.
+
+- Two browsers do not update at the same moment. There is no push. Wait for the next poll, or refresh.
+
+- CORS error in the browser. FRONTEND_ORIGIN does not include the site you opened. Add it and restart Uvicorn. Settings are cached with lru_cache, so a restart is required after .env edits.
+
+
+19. LIMITATIONS AND FUTURE ENHANCEMENTS
+
+STATUS: IMPLEMENTED as the current limits. The enhancements are not built. They are the realistic next steps, not a new product.
+
+- No live listener. Add Realtime on seats or stop polling.
+- No multi-instance API and no health check of Postgres.
+- Pagination and totals are in memory and capped.
+- One trip lock serialises all bookings on that trip.
+- Payment is not a backend feature. The booking stores a price. It does not call a payment gateway.
+- No refunds, no wallets, no partial cancel of one seat inside a multi-seat booking. Cancel frees every seat on that booking.
+- No email from this API. Confirmation email is Supabase Auth, if enabled.
+- Locations are not foreign keys, so a renamed city does not rename routes by itself.
+- routes.created_at is read by a sort and not created in schema.sql.
+- schema.sql repeats a large block. Delete the second copy after confirming they match.
+- scripts/seed_data.py defines location_rows, seat_rows, _missing_schema, and _raise_schema_hint twice. Python uses the second definition. Remove the duplicate so a later edit cannot land in the dead copy.
+- No automated RLS test and no CI.
+- No rate limit and no audit log of admin role changes.
+- Departed trips stay status scheduled forever unless cancelled. A scheduled job could mark them. No job runner exists.
+
+
+20. SYLLABUS MAPPING
+
+Map these to a cloud-computing course only where the code supports the sentence.
+
+- Service models. Supabase is a managed platform: you do not install Postgres yourself. The FastAPI process is closer to infrastructure you run, or to a platform if you later host it. STATUS: PARTIAL. The split is real. The production host is not in the repo.
+- Virtualisation and regions. The database host is a regional pooler hostname. The region choice changes latency. STATUS: PARTIAL. The region value is not committed.
+- Client-server and stateless services. The API stores no session. The token is checked every time. That is how you add a second API copy. STATUS: IMPLEMENTED in the code. The second copy is not deployed.
+- Scalability and the trip-row bottleneck. Section 12. STATUS: IMPLEMENTED as a limit you can explain.
+- Load testing. Section 12.3. STATUS: IMPLEMENTED.
+- High availability. Single project, single process, health check that ignores the database. Section 13. STATUS: PARTIAL. A failover demo is PLANNED.
+- Consistency and transactions. The booking transaction and the unique index. This is stronger than eventual consistency. Eventual consistency means readers may briefly see old data. Seat polling is eventually consistent from the browser's point of view, within one poll interval, while the write itself is immediately consistent in Postgres. STATUS: IMPLEMENTED.
+- Security and identity. JWT verification, role stored in the database, RLS, service-role separation. STATUS: IMPLEMENTED.
+- Multi-tenancy. One database, rows separated by user_id and by RLS on the user table. Not a database-per-tenant design. STATUS: PARTIAL.
+- Backup and recovery. Schema and seed can rebuild a demo. Live backup is UNCLEAR. Section 13.
+- Pay-per-use versus fixed capacity. Section 16.3. STATUS: IMPLEMENTED as an explanation of this architecture.
+- Firestore listeners, Firebase rules, and Cloud Functions. STATUS: PLANNED. The stand-in topics you can demonstrate today are RLS, polling, and the FastAPI service.
+
+
+21. GLOSSARY
+
+- API. A set of HTTP routes other programs call.
+- ASGI. The Python standard for async web servers.
+- Access token. The secret string the browser sends after login.
+- Anon key. The public Supabase key meant for browsers. This API does not use it.
+- Auth. Supabase login.
+- Bearer token. The Authorization header form Bearer plus the token.
+- bcrypt. A password hash function. seed_admin uses it through Postgres crypt.
+- CHECK constraint. A rule Postgres refuses to break, such as seats_booked not above total_seats.
+- Claim. A field inside a JWT, such as sub or email.
+- Commit. Make a transaction permanent.
+- CORS. Browser permission for a web page to call this API.
+- Cursor. A database bookmark for the next page. Not used here.
+- Deadlock. Two transactions waiting on each other's locks.
+- Dependency injection. FastAPI supplying a ready object to a route.
+- Enum. A closed list of allowed values. Used in Pydantic for some fields, not for users.role in SQL.
+- Eventual consistency. Readers may see stale data for a short time.
+- Foreign key. A column that must match a row in another table.
+- FOR UPDATE. Lock selected rows until the transaction ends.
+- Firestore. Google's document database. Not used.
+- Free tier. A vendor's unpaid allowance. Not recorded in this repo.
+- Health check. A URL that says whether the process is up.
+- HS256. A JWT algorithm that uses one shared secret.
+- HTTP status. A number such as 200, 201, 400, 401, 403, 404, 409, 422, or 500.
+- Idempotent. Running the operation twice does not duplicate the effect. True of the seed upserts.
+- Index. A database structure that speeds a lookup or enforces uniqueness.
+- JWKS. The published set of public keys used to check token signatures.
+- JWT. A signed token format.
+- Latency. How long a round trip takes.
+- Load balancer. A front door that spreads traffic. Not configured here.
+- Lock. A reservation that makes other transactions wait.
+- Origin. Scheme, host, and port of a website.
+- Pagination. Returning one page of a long list.
+- Partial unique index. A uniqueness rule that applies only to rows matching a condition. Here, only booking_seats that are still booked.
+- Polling. Asking again on a timer instead of receiving a push.
+- Pooler. A proxy that shares database connections.
+- Postgres. The relational database.
+- PostgREST. HTTP API generated from Postgres tables. Supabase uses it.
+- Primary key. The column that identifies one row.
+- Pydantic. The library that checks request and response shapes.
+- RLS. Row level security. Per-row allow or deny rules inside Postgres.
+- Rollback. Undo a transaction that has not committed.
+- Route. An HTTP path and method, or in this domain a bus or train route. The surrounding sentence says which.
+- Service role. A Supabase key that bypasses RLS. Server only.
+- Session. A remembered login, or a database connection's state. This API does not keep login sessions.
+- Stateless. The server does not remember the caller between requests.
+- Subcollection. A Firestore path under a document. Not used.
+- TLS. Encryption for a network connection. HTTPS and sslmode require use it.
+- Transaction. Several database statements that commit or fail as one.
+- Trigger. SQL that runs when a row changes. handle_user_confirmed is one.
+- UUID. A widely unique id.
+- Uvicorn. The server that runs FastAPI.
+- Virtual environment. A private Python package install for this project.
+
+
+22. DEMO TALKING POINTS
+
+- This API is FastAPI. The browser never holds the service-role key. It holds a user token, and we check that token on every protected call.
+- The role is a column on public.users. We ignore any role someone stuffs into the token.
+- Signup cannot create an admin. The first admin is a one-off script, and the password stays in the auth system.
+- A passenger who opens an admin URL is stopped here with 403, not only hidden in the page.
+- The seat map is a public read. It shows free or booked. It does not show the passenger name.
+- When two people book the same seat, both requests enter one transaction. We lock the trip, then the seat. The second one finds the seat booked and gets 409. Nothing is half-written.
+- The unique index on active booking seats is the backstop. After the load test, a count of duplicate active seats is zero.
+- Cancelling before departure frees the seat in the same transaction. After departure, the passenger cannot cancel. An admin still can.
+- Changing a trip's price does not rewrite old tickets. total_price was copied at booking time.
+- Deactivating a route is refused while a future trip uses it. Deleting a route is refused until every trip on it is removed. Cancel and delete are different.
+- The dashboard counts are computed from rows, and confirmed bookings alone contribute seats sold and revenue.
+- Health only proves the process is up. If we want to show a database failure, we say that health can still look fine.
+- We did not deploy Firestore listeners. Other browsers see a seat change on their next read.
+
+
+23. GAPS AND TO-DO
+
+Priority is what to fix or explain before a graded demo. High means a teacher can notice it quickly. Medium means correctness or cost under load. Low means cleanup.
+
+High
+- PLANNED. Record the real Supabase plan, region, and quotas in the speaker notes. Section 3 and section 16 are UNCLEAR without that. Do not invent the numbers in the slide.
+- PLANNED. Availability demo script is not in the repo. Use section 13.4 and do not claim failover.
+- PARTIAL. GET /health does not touch Postgres. Say so, or add a database ping later.
+- PARTIAL. RLS is not covered by pytest. Run the manual anon-key checks in section 17.2 once.
+- UNCLEAR. Whether email confirmation fires the UPDATE trigger on your dashboard setting. The first GET /me still creates the profile. Confirm that path in the demo.
+
+Medium
+- PLANNED. Live listeners. Section 8. Polling is the current design. If the syllabus demands listeners, add them. Do not relabel polling as a listener.
+- PARTIAL. Lists cap at 10000 and page in memory. Fine for the seed. Wrong for a large story about scale unless you mention the cap.
+- PLANNED. Rate limiting on check-status and bookings.
+- PARTIAL. An admin can disable their own account. Guard set_status the way set_role guards demotion.
+- PLANNED. CI that runs pytest.
+- PLANNED. Production host, TLS, and FRONTEND_ORIGIN for that host.
+- UNCLEAR. Live DATABASE_URL port and whether it is the session pooler. The example says 5432.
+- UNCLEAR. Whether routes.created_at exists in the live database. It is not in schema.sql, and recent sort uses it.
+
+Low
+- PLANNED. Firestore or Firebase, only if the course requires that product. The working design is Postgres, RLS, and FastAPI.
+- PLANNED. Connection pool instead of connect-per-transaction.
+- PLANNED. SQL pagination instead of in-memory slices.
+- PLANNED. A scheduled job is not required for the demo. Departed remains a computed word.
+- Cleanup. Remove the duplicated block in schema.sql and the duplicated helpers in scripts/seed_data.py.
+- PLANNED. Automated pg_dump or a documented backup toggle.
+- PARTIAL. users.role has no SQL CHECK. Add one for admin and passenger if you touch the schema.
+
+UNCLEAR items collected
+- Exact Python patch version.
+- Supabase project region, plan, backup retention, and dashboard max-rows.
+- Whether the confirmation trigger runs when confirm-email is off.
+- Whether routes.created_at was added outside schema.sql.
+- The exact at-rest encryption setting.
+- The exact SQL text of every branch inside TripRepository filter methods is in that file. The public query parameters are documented in section 7 and section 10.
+
+
+END OF BACKEND DOCUMENTATION
