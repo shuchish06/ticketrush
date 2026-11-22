@@ -57,7 +57,6 @@ function SeatButton({ seat, selected, onToggle }) {
 }
 
 export default function SeatPicker({ trip }) {
-  const { seats, loading, error, refresh } = useLiveSeats(trip.id);
   const { user } = useAuth();
   const [selected, setSelected] = useState([]);
   const [limitMessage, setLimitMessage] = useState('');
@@ -65,6 +64,7 @@ export default function SeatPicker({ trip }) {
   const [loginOpen, setLoginOpen] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [checkoutSeats, setCheckoutSeats] = useState([]);
+  const { seats, loading, error, refresh } = useLiveSeats(trip.id, { paused: paymentOpen });
 
   const layout = useMemo(() => resolveSeatLayout(seats), [seats]);
   const gridTemplate = useMemo(() => seatGridTemplate(layout), [layout]);
